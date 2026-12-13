@@ -18,8 +18,4 @@
     <None Include="LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="NuGet.Versioning" Version="8.0.0" />
-  </ItemGroup>
-
 </Project>

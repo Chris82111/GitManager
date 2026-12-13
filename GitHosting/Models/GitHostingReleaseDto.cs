@@ -39,5 +39,8 @@
         /// Gets the downloadable release assets.
         /// </summary>
         public List<GitHostingAssetDto> Assets { get; init; } = [];
+
+        /// <inheritdoc />
+        public override string ToString() => Name;
     }
 }

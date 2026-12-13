@@ -24,5 +24,8 @@
         /// Gets the direct download URL of the asset.
         /// </summary>
         public string Url { get; init; } = "";
+
+        /// <inheritdoc />
+        public override string ToString() => Name;
     }
 }

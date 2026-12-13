@@ -38,6 +38,15 @@ namespace Chris82111.GitManager.GitHosting
         private static HttpClient _httpClient = null!;
 
         /// <summary>
+        /// The default JSON serializer options.
+        /// </summary>
+        protected static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+
+        /// <summary>
         /// Gets the releases of the repository.
         /// </summary>
         /// <param name="uri">The optional URI of the repository.</param>
@@ -69,12 +78,44 @@ namespace Chris82111.GitManager.GitHosting
             return _httpClient;
         }
 
-        /// <summary>
-        /// The default JSON serializer options.
-        /// </summary>
-        protected static readonly JsonSerializerOptions JsonOptions = new()
+        /// <inheritdoc />
+        public async Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            string? destination = null,
+            CancellationToken cancellationToken = default)
         {
-            PropertyNameCaseInsensitive = true
-        };
+            if (null == asset)
+            {
+                throw new ArgumentNullException(nameof(asset), "The asset must not be null.");
+            }
+
+            if (string.IsNullOrWhiteSpace(destination))
+            {
+                destination = ".";
+            }
+
+            var path = new DirectoryInfo(destination);
+            path.Create();
+
+            var file = new FileInfo(Path.Combine(path.FullName, asset.Name));
+
+            using var response = await _httpClient.GetAsync(
+                asset.Url,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            response.EnsureSuccessStatusCode();
+
+            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var target = new FileStream(
+                file.FullName,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                FileOptions.Asynchronous);
+
+            await source.CopyToAsync(target, cancellationToken);
+        }
     }
 }

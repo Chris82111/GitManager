@@ -130,5 +130,17 @@ namespace Chris82111.GitManager.GitHosting
         public Task<List<GitHostingReleaseDto>> GetReleaseAsync(
             Uri? uri = null,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads a release asset to the specified destination.
+        /// </summary>
+        /// <param name="asset">The asset to download.</param>
+        /// <param name="destination">The destination file path.</param>
+        /// <param name="cancellationToken">A token to cancel the operation.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        public Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            string? destination = null,
+            CancellationToken cancellationToken = default);
     }
 }
