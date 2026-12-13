@@ -33,7 +33,7 @@ namespace Chris82111.GitManager.GitWrapper.Tests
 
             # Comments allowed at start of line
             cvs.example.net,192.0.2.10 ssh-rsa AAAA1234.....=
-            # A hashed hostname (under "AUTHORIZED_KEYS FILE FORMAT" the following is writte "[...] Each line of the file contains one key [...]"
+            # A hashed hostname (under "AUTHORIZED_KEYS FILE FORMAT" the following is written "[...] Each line of the file contains one key [...]"
             |1|JfKTdBh7rNbXkVAQCRp4OQoPfmI=|USECr3SWf1JUPsms5AqfD5QfxkM= ssh-rsa AAAA1235.....=
             # A revoked key
             @revoked * ssh-rsa AAAAB5X...
@@ -113,7 +113,7 @@ namespace Chris82111.GitManager.GitWrapper.Tests
 
             # Comments allowed at start of line
             cvs.example.net,192.0.2.10 ssh-rsa AAAA1234.....=
-            # A hashed hostname (under "AUTHORIZED_KEYS FILE FORMAT" the following is writte "[...] Each line of the file contains one key [...]"
+            # A hashed hostname (under "AUTHORIZED_KEYS FILE FORMAT" the following is written "[...] Each line of the file contains one key [...]"
             |1|JfKTdBh7rNbXkVAQCRp4OQoPfmI=|USECr3SWf1JUPsms5AqfD5QfxkM= ssh-rsa AAAA1235.....=
             # A revoked key
             @revoked * ssh-rsa AAAAB5X...

@@ -3,8 +3,11 @@
     "ASKPASS",
     "beforefieldinit",
     "CAINFO",
+    "Codeberg",
     "finalizer",
+    "Forgejo",
     "GIT_CONFIG_NOSYSTEM",
+    "Gitea",
     "HMACSHA",
     "Hostnames",
     "libc",
@@ -12,6 +15,9 @@
     "multiton",
     "publickey",
     "Renci",
-    "ssh-keygen"
+    "rhodecode",
+    "slnx",
+    "ssh-keygen",
+    "USERPROFILE"
   ]
 }

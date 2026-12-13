@@ -1,0 +1,192 @@
+﻿using Chris82111.GitManager.GitHosting.Models;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Chris82111.GitManager.GitHosting.Providers.GitHub;
+
+/// <summary>
+/// Provides GitHub repository configuration.
+/// </summary>
+public class GitRepositoryGitHub : GitRepository
+{
+    /// <inheritdoc />
+    public override string Host { get; protected set; }
+
+    /// <inheritdoc />
+    public override string Namespace { get; protected set; }
+
+    /// <inheritdoc />
+    public override string Repository { get; protected set; }
+
+
+    /// <inheritdoc />
+    public override Uri Repo { get; protected set; }
+
+    /// <inheritdoc />
+    public override Uri RepoSsh { get; protected set; }
+
+
+
+    /// <inheritdoc />
+    public override Uri RepoLatest { get; protected set; }
+
+    /// <inheritdoc />
+    public override Uri RepoReleases { get; protected set; }
+
+    private readonly HttpClient _httpClient;
+
+
+    /// <summary>
+    ///         Initializes a new instance of the <see cref="GitRepositoryGitHub"/> class
+    /// <br/>   using the specified HTTP client and repository URI.
+    /// </summary>
+    /// <param name="httpClient">The HTTP client used for API requests.</param>
+    /// <param name="uri">The repository URI, which must contain a namespace and repository name.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> or <paramref name="uri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the URI does not contain exactly a namespace and repository name.</exception>
+    public GitRepositoryGitHub(HttpClient httpClient, Uri uri)
+    {
+        if (null == httpClient)
+        {
+            throw new ArgumentNullException(
+                nameof(httpClient),
+                $"The HTTP client must not be null. You can use the static method {nameof(GitRepository.GetStandardHttpClient)} that returns a singleton {nameof(HttpClient)} instance.");
+        }
+
+        ArgumentNullException.ThrowIfNull(uri);
+
+        _httpClient = httpClient;
+
+        string[] segments = uri.AbsolutePath.Trim('/').Split('/');
+
+        if (segments.Length != 2 ||
+            string.IsNullOrWhiteSpace(segments[0]) ||
+            string.IsNullOrWhiteSpace(segments[1]))
+        {
+            throw new ArgumentException(
+                "The repository URL must contain a namespace and repository name.",
+                nameof(uri));
+        }
+
+        Host = uri.Host;
+        Namespace = segments[0];
+        Repository = segments[1];
+
+        if (Repository.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            Repository = Repository[..^4];
+        }
+
+        Repo = new Uri(
+            $"https://{Host}/{Namespace}/{Repository}");
+
+        RepoSsh = new Uri(
+            $"ssh://git@{Host}/{Namespace}/{Repository}.git");
+
+        RepoLatest = new Uri(
+            $"https://api.{Host}/repos/{Namespace}/{Repository}/releases/latest");
+
+        RepoReleases = new Uri(
+            $"https://api.{Host}/repos/{Namespace}/{Repository}/releases");
+    }
+
+    /// <inheritdoc/>
+    public override async Task<List<GitHostingReleaseDto>> GetReleaseAsync(
+        Uri? uri = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (null == uri)
+        {
+            uri = RepoLatest;
+        }
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            uri);
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        var result = new List<GitHostingReleaseDto>();
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return result;
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken);
+
+        JsonNode? json = await JsonSerializer.DeserializeAsync<JsonNode>(
+            stream,
+            JsonOptions,
+            cancellationToken);
+
+        switch (json)
+        {
+            case JsonArray array:
+                foreach (JsonNode? item in array)
+                {
+                    if (item is JsonObject obj)
+                    {
+                        result.Add(ConvertRelease(obj));
+                    }
+                }
+                break;
+
+            case JsonObject obj:
+                result.Add(ConvertRelease(obj));
+                break;
+
+            case null:
+                break;
+
+            default:
+                throw new JsonException("Unexpected JSON response format.");
+        }
+
+        return result;
+    }
+
+    private static GitHostingReleaseDto ConvertRelease(JsonNode json)
+    {
+        bool draft = json["draft"]?.GetValue<bool>() ?? false;
+        bool prerelease = json["prerelease"]?.GetValue<bool>() ?? false;
+
+        return new GitHostingReleaseDto
+        {
+            Url = json["html_url"]?.GetValue<string>() ?? "",
+            Name = json["name"]?.GetValue<string>() ?? "",
+            Body = json["body"]?.GetValue<string>(),
+            Version = json["tag_name"]?.GetValue<string>() ?? "",
+            PublishedAt = json["published_at"]?.GetValue<DateTimeOffset>(),
+
+            ReleaseType = draft
+                ? GitHostingReleaseType.Draft
+                : prerelease
+                    ? GitHostingReleaseType.Prerelease
+                    : GitHostingReleaseType.Release,
+
+            Assets = json["assets"]?
+                .AsArray()
+                .Select(asset => new GitHostingAssetDto
+                {
+                    Name = asset?["name"]?.GetValue<string>() ?? "",
+                    Size = asset?["size"]?.GetValue<long>(),
+                    Sha256 = asset?["digest"]?.GetValue<string>()?
+                        .Replace("sha256:", "", StringComparison.OrdinalIgnoreCase),
+                    Url = asset?["browser_download_url"]?.GetValue<string>() ?? ""
+                })
+                .ToList() ?? []
+        };
+    }
+}

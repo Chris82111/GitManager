@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="GitHosting/GitHosting.csproj" Id="a5c61f4a-535f-4951-8b61-e1a996ac765a" />
   <Project Path="GitWrapper.Core/GitWrapper.Core.csproj" />
   <Project Path="GitWrapper.Static.Any/GitWrapper.Static.Any.csproj" Id="ee72f9c4-dcb3-4bd6-a10c-447a1ea90d3c" />
   <Project Path="GitWrapper.Static.LinuxX64/GitWrapper.Static.LinuxX64.csproj" Id="88e1ffa4-5ca5-4931-b998-d700266e3d46" />
