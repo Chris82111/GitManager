@@ -18,11 +18,6 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         public readonly List<int> Numbers;
 
         /// <summary>
-        /// Gets the number of numeric components in the version.
-        /// </summary>
-        public int VersionComponents => Numbers.Count;
-
-        /// <summary>
         ///         Initializes a new instance of the <see cref="ListVersion"/> class
         /// <br/>   using the specified numeric components.
         /// </summary>
@@ -47,7 +42,15 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         /// </param>
         public ListVersion(string version, Regex? regex = null)
         {
+            ArgumentNullException.ThrowIfNull(version);
+
             Original = version;
+
+            if (string.IsNullOrWhiteSpace(version))
+            {
+                Numbers = new List<int>();
+                return;
+            }
 
             regex ??= new Regex(@"\d+");
 
