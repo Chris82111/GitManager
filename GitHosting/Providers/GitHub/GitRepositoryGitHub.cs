@@ -116,6 +116,32 @@ public class GitRepositoryGitHub : GitRepository
 
         var result = new List<GitHostingReleaseDto>();
 
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            response.Headers.TryGetValues(
+                "X-RateLimit-Limit",
+                out IEnumerable<string>? limit);
+
+            response.Headers.TryGetValues(
+                "X-RateLimit-Remaining",
+                out IEnumerable<string>? remaining);
+
+            response.Headers.TryGetValues(
+                "X-RateLimit-Reset",
+                out IEnumerable<string>? reset);
+
+            DateTimeOffset resetTime = DateTimeOffset.FromUnixTimeSeconds(1797344560);
+
+            TimeSpan waitTime = resetTime - DateTimeOffset.UtcNow;
+
+            throw new Exception(
+                $"\nGitHub Timeout"+
+                $"\n  limit : {limit?.FirstOrDefault() ?? "x"}" +
+                $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
+                $"\n  reset time : {resetTime} UTC" +
+                $"\n  wait : {waitTime}.\n");
+        }
+
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return result;
