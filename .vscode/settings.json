@@ -12,12 +12,14 @@
     "Hostnames",
     "libc",
     "libexec",
+    "libpsl",
     "multiton",
     "publickey",
     "Renci",
     "rhodecode",
     "slnx",
     "ssh-keygen",
-    "USERPROFILE"
+    "USERPROFILE",
+    "zipball"
   ]
 }

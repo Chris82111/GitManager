@@ -38,7 +38,7 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         }
 
         /// <summary>
-        ///         Initializes a new instance of the <see cref="ListVersion"/> clas
+        ///         Initializes a new instance of the <see cref="ListVersion"/> class
         /// <br/>   by extracting numeric components from the specified version string.
         /// </summary>
         /// <param name="version">The version string to parse.</param>
@@ -74,7 +74,7 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         }
 
         /// <summary>
-        ///         Initializes a new instance of the <see cref="ListVersion"/> clas
+        ///         Initializes a new instance of the <see cref="ListVersion"/> class
         /// <br/>   by extracting numeric components from the specified version string.
         /// </summary>
         /// <param name="version">The version string to parse.</param>
