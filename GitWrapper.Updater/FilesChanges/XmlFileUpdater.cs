@@ -1,6 +1,7 @@
 ﻿using Chris82111.GitManager.GitHosting;
 using Chris82111.GitManager.GitHosting.Helpers;
 using Chris82111.GitManager.GitHosting.Versioning;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -156,7 +157,8 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
             XmlWriterSettings settings = new()
             {
                 Indent = false,
-                OmitXmlDeclaration = true
+                OmitXmlDeclaration = true,
+                Encoding = new UTF8Encoding(false)
             };
 
             using XmlWriter writer = XmlWriter.Create(projectFile, settings);
