@@ -1,8 +1,10 @@
 ﻿using Chris82111.GitManager.GitHosting.Models;
+using Chris82111.GitManager.GitHosting.Versioning;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Chris82111.GitManager.GitHosting.Providers.GitHub;
 
@@ -30,12 +32,13 @@ public class GitRepositoryGitHub : GitRepository
 
 
     /// <inheritdoc />
-    public override Uri RepoLatest { get; protected set; }
+    public override Uri RepoLatestRelease { get; protected set; }
 
     /// <inheritdoc />
     public override Uri RepoReleases { get; protected set; }
 
-    private readonly HttpClient _httpClient;
+    /// <inheritdoc />
+    public override Uri RepoTags { get; protected set; }
 
 
     /// <summary>
@@ -47,6 +50,7 @@ public class GitRepositoryGitHub : GitRepository
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> or <paramref name="uri"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when the URI does not contain exactly a namespace and repository name.</exception>
     public GitRepositoryGitHub(HttpClient httpClient, Uri uri)
+        : base(httpClient)
     {
         if (null == httpClient)
         {
@@ -56,8 +60,6 @@ public class GitRepositoryGitHub : GitRepository
         }
 
         ArgumentNullException.ThrowIfNull(uri);
-
-        _httpClient = httpClient;
 
         string[] segments = uri.AbsolutePath.Trim('/').Split('/');
 
@@ -85,23 +87,21 @@ public class GitRepositoryGitHub : GitRepository
         RepoSsh = new Uri(
             $"ssh://git@{Host}/{Namespace}/{Repository}.git");
 
-        RepoLatest = new Uri(
+        RepoLatestRelease = new Uri(
             $"https://api.{Host}/repos/{Namespace}/{Repository}/releases/latest");
 
         RepoReleases = new Uri(
             $"https://api.{Host}/repos/{Namespace}/{Repository}/releases");
+
+        RepoTags = new Uri(
+            $"https://api.{Host}/repos/{Namespace}/{Repository}/tags?per_page=100");
     }
 
     /// <inheritdoc/>
-    public override async Task<List<GitHostingReleaseDto>> GetReleaseAsync(
-        Uri? uri = null,
+    public override async Task<List<GitHostingReleaseDto>> GetReleasesAsync(
+        Uri uri,
         CancellationToken cancellationToken = default)
     {
-        if (null == uri)
-        {
-            uri = RepoLatest;
-        }
-
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
             uri);
@@ -157,6 +157,97 @@ public class GitRepositoryGitHub : GitRepository
         return result;
     }
 
+    /// <inheritdoc />
+    public override async Task<GitHostingReleaseDto?> GetLatestReleaseAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var list = await GetReleasesAsync(RepoLatestRelease, cancellationToken);
+        return (0 == list.Count) ? null : list[0];
+    }
+
+    /// <inheritdoc/>
+    public override async Task<List<GitHostingTagDto>> GetTagsAsync(
+        Uri uri,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            uri);
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        var result = new List<GitHostingTagDto>();
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return result;
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken);
+
+        JsonNode? json = await JsonSerializer.DeserializeAsync<JsonNode>(
+            stream,
+            JsonOptions,
+            cancellationToken);
+
+        switch (json)
+        {
+            case JsonArray array:
+                foreach (JsonNode? item in array)
+                {
+                    if (item is JsonObject obj)
+                    {
+                        result.Add(ConvertTag(obj));
+                    }
+                }
+                break;
+
+            case JsonObject obj:
+                result.Add(ConvertTag(obj));
+                break;
+
+            case null:
+                break;
+
+            default:
+                throw new JsonException("Unexpected JSON response format.");
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public override async Task<GitHostingTagDto?> GetLatestTagsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var list = await GetTagsAsync(RepoTags);
+
+        return list
+            .Where(tag => !Regex.IsMatch(
+                tag.Name,
+                @"(?:^|[-._])(rc|beta|alpha)(?:[-._]|\d|$)",
+                RegexOptions.IgnoreCase))
+            .Select(tag => new
+            {
+                Tag = tag,
+                Version = new ListVersion(tag.Name)
+            })
+            .OrderByDescending(tag => tag.Version)
+            .Select(tag => tag.Tag)
+            .FirstOrDefault();
+    }
+
+    #region Private Methods
+
     private static GitHostingReleaseDto ConvertRelease(JsonNode json)
     {
         bool draft = json["draft"]?.GetValue<bool>() ?? false;
@@ -189,4 +280,20 @@ public class GitRepositoryGitHub : GitRepository
                 .ToList() ?? []
         };
     }
+
+    private static GitHostingTagDto ConvertTag(JsonNode json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+
+        return new GitHostingTagDto()
+        {
+            Name = json["name"]?.GetValue<string>()
+                ?? throw new JsonException("Tag name is missing."),
+            CommitSha = json["commit"]?["sha"]?.GetValue<string>(),
+            TarballUrl = json["tarball_url"]?.GetValue<string>(),
+            ZipballUrl = json["zipball_url"]?.GetValue<string>()
+        };
+    }
+
+    #endregion
 }

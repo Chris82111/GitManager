@@ -82,7 +82,6 @@ namespace Chris82111.GitManager.GitHosting
         public string Repository { get; }
 
 
-
         /// <summary>
         ///         Gets the HTTPS repository URL.
         /// <br/>   
@@ -98,28 +97,31 @@ namespace Chris82111.GitManager.GitHosting
         public Uri RepoSsh { get; }
 
 
-
         /// <summary>
-        ///         Gets the GitHub API URL for the latest stable release.
+        ///         Gets the API URL for the latest stable release.
         /// <br/>   
         /// <br/>   Only on: GitHub, GitLab, Gitea, Forgejo, Codeberg
         /// </summary>
-        public Uri RepoLatest { get; }
+        public Uri RepoLatestRelease { get; }
 
         /// <summary>
-        ///         Gets the GitHub API URL for all repository releases.
+        ///         Gets the API URL for all repository releases.
         /// <br/>   
         /// <br/>   Only on: GitHub, GitLab, Gitea, Forgejo, Codeberg
         /// </summary>
         public Uri RepoReleases { get; }
 
+        /// <summary>
+        /// Gets the URL of the API endpoint for retrieving all repository tags.
+        /// </summary>
+        public Uri RepoTags { get; }
+
 
         /// <summary>
-        /// Gets the releases from the GitHub repository.
+        /// Gets the releases from the repository.
         /// </summary>
         /// <param name="uri">
-        ///         The URI to retrieve releases from. If <see langword="null"/>, the latest
-        /// <br/>   release URI of the repository is used.
+        ///         The URI to retrieve releases from.
         /// </param>
         /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
         /// <returns>
@@ -127,20 +129,118 @@ namespace Chris82111.GitManager.GitHosting
         /// </returns>
         /// <exception cref="HttpRequestException">The HTTP request failed or returned an unsuccessful status code other than <see cref="HttpStatusCode.NotFound"/>.</exception>
         /// <exception cref="JsonException">The response contains invalid JSON or an unexpected JSON format.</exception>
-        public Task<List<GitHostingReleaseDto>> GetReleaseAsync(
-            Uri? uri = null,
+        public Task<List<GitHostingReleaseDto>> GetReleasesAsync(
+            Uri uri,
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Downloads a release asset to the specified destination.
+        /// Retrieves the latest release of the repository.
+        /// </summary>
+        /// <param name="cancellationToken">
+        /// A token to cancel the asynchronous operation.
+        /// </param>
+        /// <returns>
+        /// The latest repository release.
+        /// </returns>
+        public Task<GitHostingReleaseDto?> GetLatestReleaseAsync(
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Retrieves the tags of a GitHub repository.
+        /// </summary>
+        /// <param name="uri">
+        ///         The URI of the GitHub Tags API endpoint.
+        /// pages of tags.
+        /// </param>
+        /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+        /// <returns>
+        ///         A list of repository tags. Returns an empty list if the repository
+        /// <br/>   does not exist or cannot be found.
+        /// </returns>
+        /// <exception cref="HttpRequestException">The HTTP request failed or returned an unsuccessful status code other than <see cref="HttpStatusCode.NotFound"/>.</exception>
+        /// <exception cref="JsonException">The response contains invalid or unexpected JSON.</exception>
+        public Task<List<GitHostingTagDto>> GetTagsAsync(
+            Uri uri,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Retrieves the latest tags of the repository.
+        /// </summary>
+        /// <param name="cancellationToken">
+        /// A token to cancel the asynchronous operation.
+        /// </param>
+        /// <returns>
+        /// The latest repository tags.
+        /// </returns>
+        public Task<GitHostingTagDto?> GetLatestTagsAsync(
+            CancellationToken cancellationToken = default);
+
+
+        #region Download
+
+        /// <summary>
+        /// Downloads a file into the current working directory.
+        /// </summary>
+        /// <param name="url">The download URL.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        public Task DownloadAsync(
+            string url,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads a file into the specified directory.
+        /// </summary>
+        /// <param name="url">The download URL.</param>
+        /// <param name="directory">The destination directory.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        public Task DownloadAsync(
+            string url,
+            DirectoryInfo directory,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads a file to the specified destination.
+        /// </summary>
+        /// <param name="url">The download URL.</param>
+        /// <param name="file">The destination file.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        public Task DownloadAsync(
+            string url,
+            FileInfo file,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads the specified asset into the current working directory.
         /// </summary>
         /// <param name="asset">The asset to download.</param>
-        /// <param name="destination">The destination file path.</param>
-        /// <param name="cancellationToken">A token to cancel the operation.</param>
-        /// <returns>A task representing the asynchronous operation.</returns>
+        /// <param name="cancellationToken">The cancellation token.</param>
         public Task DownloadAssetAsync(
             GitHostingAssetDto asset,
-            string? destination = null,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads the specified asset into the given directory.
+        /// </summary>
+        /// <param name="asset">The asset to download.</param>
+        /// <param name="directory">The destination directory.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        public Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            DirectoryInfo directory,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Downloads the specified asset to the given file.
+        /// </summary>
+        /// <param name="asset">The asset to download.</param>
+        /// <param name="file">The destination file.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        public Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            FileInfo file,
+            CancellationToken cancellationToken = default);
+
+        #endregion
+
     }
 }

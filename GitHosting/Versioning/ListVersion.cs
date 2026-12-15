@@ -5,12 +5,17 @@ namespace Chris82111.GitManager.GitHosting.Versioning
     /// <summary>
     /// Represents a version consisting of an arbitrary number of numeric components.
     /// </summary>
-    public class ListVersion
+    public class ListVersion : IComparable<ListVersion>
     {
         /// <summary>
         /// Gets the original version string.
         /// </summary>
-        public string Original { get; }
+        public string Version { get; }
+
+        /// <summary>
+        /// Gets whether the version is a prerelease version.
+        /// </summary>
+        public bool IsPrerelease { get; }
 
         /// <summary>
         /// Gets the numeric components of the version.
@@ -22,13 +27,14 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         /// <br/>   using the specified numeric components.
         /// </summary>
         /// <param name="numbers">
-        /// The numeric components of the version.
-        /// The contents are copied into a new list.
-        /// </param>
-        public ListVersion(List<int> numbers)
+        ///         The numeric components of the version.
+        /// <br/>   The contents are copied into a new list.</param>
+        /// <param name="prerelease">Marks the version as prerelease</param>
+        public ListVersion(List<int> numbers, bool prerelease = false)
         {
             Numbers = new List<int>(numbers);
-            Original = ToString();
+            Version = ToString();
+            IsPrerelease = prerelease;
         }
 
         /// <summary>
@@ -36,27 +42,116 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         /// <br/>   by extracting numeric components from the specified version string.
         /// </summary>
         /// <param name="version">The version string to parse.</param>
-        /// <param name="regex">
-        ///         The regular expression used to extract numeric components.
-        /// <br/>   If <see langword="null"/>, the default regular expression <c>\d+</c> is used.
-        /// </param>
-        public ListVersion(string version, Regex? regex = null)
+        /// <param name="regex">The regular expression used to extract numeric components.</param>
+        /// <param name="prerelease">The regular expression used to check whether the version is a prerelease.</param>
+        public ListVersion(string version, Regex regex, Regex? prerelease = null)
         {
             ArgumentNullException.ThrowIfNull(version);
+            ArgumentNullException.ThrowIfNull(regex);
 
-            Original = version;
+            Version = version;
+
+            IsPrerelease = (null != prerelease)
+                ? prerelease.IsMatch(version)
+                : false;
+
+            Numbers = new List<int>();
 
             if (string.IsNullOrWhiteSpace(version))
             {
-                Numbers = new List<int>();
                 return;
             }
 
-            regex ??= new Regex(@"\d+");
+            Match match = regex.Match(version);
 
-            Numbers = regex.Matches(version)
-                .Select(x => int.Parse(x.Value))
-                .ToList();
+            foreach (Group group in match.Groups.Cast<Group>().Skip(1))
+            {
+                if (group.Success)
+                {
+                    Numbers.Add(int.Parse(group.Value));
+                }
+            }
+        }
+
+        /// <summary>
+        ///         Initializes a new instance of the <see cref="ListVersion"/> clas
+        /// <br/>   by extracting numeric components from the specified version string.
+        /// </summary>
+        /// <param name="version">The version string to parse.</param>
+        /// <param name="parser">
+        ///         The function used to extract numeric components.
+        /// <br/>   If <see langword="null"/>, the default logic is used.</param>
+        /// <param name="prerelease">
+        ///         The function used to check whether the version is a prerelease.
+        /// <br/>   If <see langword="null"/>, the default logic is used.</param>
+        public ListVersion(string version, Func<string, List<int>>? parser = null, Func<string, bool>? prerelease = null)
+        {
+            Version = version;
+
+            if (null == parser)
+            {
+                parser = (string version) =>
+                {
+                    List<int> numbers = [];
+
+                    string[] groups = Regex.Split(version, @"[+-]");
+
+                    for (int i = 0; i < groups.Length; i++)
+                    {
+                        string[] parts = groups[i].Split('.');
+
+                        foreach (string part in parts)
+                        {
+                            if (Regex.IsMatch(part, @"^\d+$"))
+                            {
+                                numbers.Add(int.Parse(part));
+                            }
+                            else if (groups.Length == 1)
+                            {
+                                Match match = Regex.Match(part, @"\d+");
+
+                                if (match.Success)
+                                {
+                                    numbers.Add(int.Parse(match.Value));
+                                }
+                            }
+                        }
+                    }
+
+                    return numbers;
+                };
+            }
+
+            Numbers = new List<int>(parser(version));
+
+            if (null == prerelease)
+            {
+                prerelease = (string version) =>
+                {
+                    string versionLower = version.ToLowerInvariant();
+
+                    if (versionLower.Contains("rc")
+                        || versionLower.Contains("alpha")
+                        || versionLower.Contains("beta"))
+                    {
+                        return true;
+                    }
+                    return false;
+                };
+            }
+
+            IsPrerelease = prerelease(version);
+        }
+
+        /// <inheritdoc/>
+        public int CompareTo(ListVersion? obj)
+        {
+            if (obj is null)
+            {
+                return 1;
+            }
+
+            return Compare(this, obj, VersionComparisonMode.Exact);
         }
 
         /// <summary>
@@ -77,14 +172,28 @@ namespace Chris82111.GitManager.GitHosting.Versioning
             ArgumentNullException.ThrowIfNull(left);
             ArgumentNullException.ThrowIfNull(right);
 
+            if (left is not ListVersion leftVersion)
+            {
+                throw new ArgumentException(
+                    $"Object must be of type {nameof(ListVersion)}.",
+                    nameof(left));
+            }
+
+            if (right is not ListVersion rightVersion)
+            {
+                throw new ArgumentException(
+                    $"Object must be of type {nameof(ListVersion)}.",
+                    nameof(right));
+            }
+
             int maxLength;
 
             switch (mode)
             {
                 case VersionComparisonMode.Exact:
-                    maxLength = (left.Numbers.Count != right.Numbers.Count)
-                        ? -1
-                        : left.Numbers.Count;
+                    maxLength = (left.Numbers.Count == right.Numbers.Count)
+                        ? left.Numbers.Count
+                        : -1;
                     break;
 
                 case VersionComparisonMode.ZeroPadded:
@@ -100,7 +209,7 @@ namespace Chris82111.GitManager.GitHosting.Versioning
 
             if (-1 == maxLength)
             {
-                return left.Numbers.Count.CompareTo(right.Numbers.Count);
+                throw new FormatException("Version length is different");
             }
 
             for (int i = 0; i < maxLength; i++)
@@ -130,6 +239,66 @@ namespace Chris82111.GitManager.GitHosting.Versioning
         public override bool Equals(object? obj)
         {
             return obj is ListVersion other && Equals(this, other);
+        }
+
+        /// <summary>
+        /// Determines whether this version equals the specified version.
+        /// </summary>
+        /// <param name="obj">The version to compare with.</param>
+        /// <param name="mode">The comparison mode to use.</param>
+        /// <returns><see langword="true"/> if both versions are equal; otherwise, <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentException"><paramref name="obj"/> is not a <see cref="ListVersion"/>.</exception>
+        public bool Equals(ListVersion obj, VersionComparisonMode mode)
+        {
+            return Equals(this, obj, mode);
+        }
+
+        /// <summary>
+        /// Determines whether this version is greater than the specified version.
+        /// </summary>
+        /// <param name="obj">The version to compare with.</param>
+        /// <param name="mode">The comparison mode to use.</param>
+        /// <returns><see langword="true"/> if this version is greater; otherwise, <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentException"><paramref name="obj"/> is not a <see cref="ListVersion"/>.</exception>
+        public bool GreaterThan(ListVersion obj, VersionComparisonMode mode = VersionComparisonMode.Exact)
+        {
+            return Compare(this, obj, mode) > 0;
+        }
+
+        /// <summary>
+        /// Determines whether this version is less than the specified version.
+        /// </summary>
+        /// <param name="obj">The version to compare with.</param>
+        /// <param name="mode">The comparison mode to use.</param>
+        /// <returns><see langword="true"/> if this version is less; otherwise, <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentException"><paramref name="obj"/> is not a <see cref="ListVersion"/>.</exception>
+        public bool LessThan(ListVersion obj, VersionComparisonMode mode = VersionComparisonMode.Exact)
+        {
+            return Compare(this, obj, mode) < 0;
+        }
+
+        /// <summary>
+        /// Determines whether this version is greater than or equal to the specified version.
+        /// </summary>
+        /// <param name="obj">The version to compare with.</param>
+        /// <param name="mode">The comparison mode to use.</param>
+        /// <returns><see langword="true"/> if this version is greater than or equal; otherwise, <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentException"><paramref name="obj"/> is not a <see cref="ListVersion"/>.</exception>
+        public bool GreaterThanOrEqual(ListVersion obj, VersionComparisonMode mode = VersionComparisonMode.Exact)
+        {
+            return Compare(this, obj, mode) >= 0;
+        }
+
+        /// <summary>
+        /// Determines whether this version is less than or equal to the specified version.
+        /// </summary>
+        /// <param name="obj">The version to compare with.</param>
+        /// <param name="mode">The comparison mode to use.</param>
+        /// <returns><see langword="true"/> if this version is less than or equal; otherwise, <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentException"><paramref name="obj"/> is not a <see cref="ListVersion"/>.</exception>
+        public bool LessThanOrEqual(ListVersion obj, VersionComparisonMode mode = VersionComparisonMode.Exact)
+        {
+            return Compare(this, obj, mode) <= 0;
         }
 
         /// <summary>

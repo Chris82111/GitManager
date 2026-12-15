@@ -17,49 +17,79 @@ namespace Chris82111.GitManager.GitWrapper.Tests
         {
             ListVersion version;
             version = new ListVersion("1");
-            Assert.AreEqual("1", version.Original);
+            Assert.AreEqual("1", version.Version);
             Assert.AreEqual("1", version.ToString());
 
             version = new ListVersion("1.2");
-            Assert.AreEqual("1.2", version.Original);
+            Assert.AreEqual("1.2", version.Version);
             Assert.AreEqual("1.2", version.ToString());
 
             version = new ListVersion("1.2.3");
-            Assert.AreEqual("1.2.3", version.Original);
+            Assert.AreEqual("1.2.3", version.Version);
             Assert.AreEqual("1.2.3", version.ToString());
 
             version = new ListVersion("1.2.3.4");
-            Assert.AreEqual("1.2.3.4", version.Original);
+            Assert.AreEqual("1.2.3.4", version.Version);
             Assert.AreEqual("1.2.3.4", version.ToString());
 
             version = new ListVersion("1.2.3.4.5");
-            Assert.AreEqual("1.2.3.4.5", version.Original);
+            Assert.AreEqual("1.2.3.4.5", version.Version);
             Assert.AreEqual("1.2.3.4.5", version.ToString());
 
             version = new ListVersion("1.2.3.4.5.6");
-            Assert.AreEqual("1.2.3.4.5.6", version.Original);
+            Assert.AreEqual("1.2.3.4.5.6", version.Version);
             Assert.AreEqual("1.2.3.4.5.6", version.ToString());
 
             version = new ListVersion("v2.56.1.windows.2");
-            Assert.AreEqual("v2.56.1.windows.2", version.Original);
+            Assert.AreEqual("v2.56.1.windows.2", version.Version);
             Assert.AreEqual("2.56.1.2", version.ToString());
 
             version = new ListVersion("2.55.0.windows.5");
-            Assert.AreEqual("2.55.0.windows.5", version.Original);
+            Assert.AreEqual("2.55.0.windows.5", version.Version);
             Assert.AreEqual("2.55.0.5", version.ToString());
 
             version = new ListVersion("2.55.0.prefix1postfix.5");
-            Assert.AreEqual("2.55.0.prefix1postfix.5", version.Original);
+            Assert.AreEqual("2.55.0.prefix1postfix.5", version.Version);
             Assert.AreEqual("2.55.0.1.5", version.ToString());
 
             version = new ListVersion("2.55.0.prefix1postfix2.5");
-            Assert.AreEqual("2.55.0.prefix1postfix2.5", version.Original);
-            Assert.AreEqual("2.55.0.1.2.5", version.ToString());
+            Assert.AreEqual("2.55.0.prefix1postfix2.5", version.Version);
+            Assert.AreEqual("2.55.0.1.5", version.ToString());
+
+            version = new ListVersion("2.55.0.prefix1postfix2secondPostfix.5");
+            Assert.AreEqual("2.55.0.prefix1postfix2secondPostfix.5", version.Version);
+            Assert.AreEqual("2.55.0.1.5", version.ToString());
+
+            version = new ListVersion("MinGit -2.56.1-64-bit.zip");
+            Assert.AreEqual("MinGit -2.56.1-64-bit.zip", version.Version);
+            Assert.AreEqual("2.56.1.64", version.ToString());
+            
+
+            version = new ListVersion("1.2.3");
+            Assert.AreSequenceEqual([1, 2, 3], version.Numbers);
+
+            version = new ListVersion("1pre-1.2.3+post2");
+            Assert.AreSequenceEqual([1, 2, 3], version.Numbers);
+
+            version = new ListVersion("1pre+1.2.3-post2");
+            Assert.AreSequenceEqual([1, 2, 3], version.Numbers);
+
+            version = new ListVersion("pre.1.2.3-post");
+            Assert.AreSequenceEqual([1, 2, 3], version.Numbers);
+
+            version = new ListVersion("1pre.1.2.3.post2");
+            Assert.AreSequenceEqual([1, 1, 2, 3, 2], version.Numbers);
+
+            version = new ListVersion("1pre"); // 1
+            Assert.AreSequenceEqual([1], version.Numbers);
+
+            version = new ListVersion("post2"); // 2
+            Assert.AreSequenceEqual([2], version.Numbers);
 
 
 
             version = new ListVersion([1, 2, 3, 4]);
-            Assert.AreEqual("1.2.3.4", version.Original);
+            Assert.AreEqual("1.2.3.4", version.Version);
             Assert.AreEqual("1.2.3.4", version.ToString());
         }
 

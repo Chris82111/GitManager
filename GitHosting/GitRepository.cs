@@ -17,6 +17,7 @@ namespace Chris82111.GitManager.GitHosting
         /// <inheritdoc />
         public abstract string Repository { get; protected set; }
 
+
         /// <inheritdoc />
         public abstract Uri Repo { get; protected set; }
 
@@ -24,18 +25,20 @@ namespace Chris82111.GitManager.GitHosting
         public abstract Uri RepoSsh { get; protected set; }
 
 
-
         /// <inheritdoc />
-        public abstract Uri RepoLatest { get; protected set; }
+        public abstract Uri RepoLatestRelease { get; protected set; }
 
         /// <inheritdoc />
         public abstract Uri RepoReleases { get; protected set; }
 
+        /// <inheritdoc />
+        public abstract Uri RepoTags { get; protected set; }
+
 
         /// <summary>
-        /// The shared HTTP client instance.
+        /// Gets the HTTP client used to communicate with the Git hosting provider.
         /// </summary>
-        private static HttpClient _httpClient = null!;
+        protected readonly HttpClient _httpClient;
 
         /// <summary>
         /// The default JSON serializer options.
@@ -45,21 +48,21 @@ namespace Chris82111.GitManager.GitHosting
             PropertyNameCaseInsensitive = true
         };
 
+        /// <summary>
+        /// The shared HTTP client instance.
+        /// </summary>
+        private static HttpClient _httpClientSingleton = null!;
 
         /// <summary>
-        /// Gets the releases of the repository.
+        /// Initializes a new instance of the class.
         /// </summary>
-        /// <param name="uri">The optional URI of the repository.</param>
-        /// <param name="cancellationToken">A token to cancel the operation.</param>
-        /// <returns>A list of available releases.</returns>
-        public abstract Task<List<GitHostingReleaseDto>> GetReleaseAsync(
-            Uri? uri = null,
-            CancellationToken cancellationToken = default);
-
-        /// <inheritdoc />
-        public override string ToString()
+        /// <param name="httpClient">The HTTP client used to communicate with the Git hosting provider.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> is <see langword="null"/>.</exception>
+        protected GitRepository(HttpClient httpClient)
         {
-            return Repo.ToString();
+            ArgumentNullException.ThrowIfNull(httpClient);
+
+            _httpClient = httpClient;
         }
 
         /// <summary>
@@ -68,54 +71,215 @@ namespace Chris82111.GitManager.GitHosting
         /// <returns>The shared HTTP client instance.</returns>
         public static HttpClient GetStandardHttpClient()
         {
-            if (null == _httpClient)
+            if (null == _httpClientSingleton)
             {
-                _httpClient = new HttpClient();
+                _httpClientSingleton = new HttpClient();
 
-                _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("GitManager.Updater");
+                _httpClientSingleton.DefaultRequestHeaders.UserAgent.ParseAdd("GitManager.Updater");
             }
 
-            return _httpClient;
+            return _httpClientSingleton;
         }
 
         /// <inheritdoc />
-        public async Task DownloadAssetAsync(
-            GitHostingAssetDto asset,
-            string? destination = null,
+        public abstract Task<List<GitHostingReleaseDto>> GetReleasesAsync(
+            Uri uri,
+            CancellationToken cancellationToken = default);
+
+        /// <inheritdoc />
+        public abstract Task<GitHostingReleaseDto?> GetLatestReleaseAsync(
+            CancellationToken cancellationToken = default);
+
+        /// <inheritdoc />
+        public abstract Task<List<GitHostingTagDto>> GetTagsAsync(
+            Uri uri,
+            CancellationToken cancellationToken = default);
+
+        /// <inheritdoc />
+        public abstract Task<GitHostingTagDto?> GetLatestTagsAsync(
+            CancellationToken cancellationToken = default);
+
+        /// <inheritdoc />
+        public override string ToString()
+        {
+            return Repo.ToString();
+        }
+
+
+        #region Download
+
+        /// <inheritdoc />
+        public virtual async Task DownloadAsync(
+            string url,
             CancellationToken cancellationToken = default)
         {
-            if (null == asset)
-            {
-                throw new ArgumentNullException(nameof(asset), "The asset must not be null.");
-            }
+            await DownloadLogicAsync(
+                url,
+                new DirectoryInfo(Directory.GetCurrentDirectory()),
+                null,
+                cancellationToken);
+        }
 
-            if (string.IsNullOrWhiteSpace(destination))
-            {
-                destination = ".";
-            }
+        /// <inheritdoc />
+        public virtual async Task DownloadAsync(
+            string url,
+            DirectoryInfo directory,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(directory);
 
-            var path = new DirectoryInfo(destination);
-            path.Create();
+            await DownloadLogicAsync(
+                url,
+                directory,
+                null,
+                cancellationToken);
+        }
 
-            var file = new FileInfo(Path.Combine(path.FullName, asset.Name));
+        /// <inheritdoc />
+        public virtual async Task DownloadAsync(
+            string url,
+            FileInfo file,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+
+            await DownloadLogicAsync(
+                url,
+                null,
+                file,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public virtual async Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            CancellationToken cancellationToken = default)
+        {
+            await DownloadLogicAsync(
+                asset.Url,
+                new DirectoryInfo(Directory.GetCurrentDirectory()),
+                null,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public virtual async Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            DirectoryInfo directory,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(directory);
+
+            await DownloadLogicAsync(
+                asset.Url,
+                directory,
+                null,
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public virtual async Task DownloadAssetAsync(
+            GitHostingAssetDto asset,
+            FileInfo file,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+
+            await DownloadLogicAsync(
+                asset.Url,
+                null,
+                file,
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Performs the actual file download.
+        /// </summary>
+        /// <param name="url">The download URL.</param>
+        /// <param name="directory">The destination directory.</param>
+        /// <param name="file">The destination file.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        protected async Task DownloadLogicAsync(
+            string url,
+            DirectoryInfo? directory,
+            FileInfo? file,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(url);
 
             using var response = await _httpClient.GetAsync(
-                asset.Url,
+                url,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
             response.EnsureSuccessStatusCode();
 
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var target = new FileStream(
-                file.FullName,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                81920,
-                FileOptions.Asynchronous);
+            if (file == null)
+            {
+                string? fileName =
+                    response.Content.Headers.ContentDisposition?.FileNameStar
+                    ?? response.Content.Headers.ContentDisposition?.FileName;
 
-            await source.CopyToAsync(target, cancellationToken);
+                if (string.IsNullOrWhiteSpace(fileName))
+                {
+                    fileName = Path.GetFileName(
+                        response.RequestMessage?.RequestUri?.LocalPath ?? url);
+                }
+
+                if (string.IsNullOrWhiteSpace(fileName))
+                {
+                    fileName = Path.GetFileName(new Uri(url).LocalPath);
+                }
+
+                fileName = Path.GetFileName(fileName.Trim('"'));
+
+                file = new FileInfo(Path.Combine(
+                    directory!.FullName,
+                    fileName));
+            }
+
+            file.Directory?.Create();
+
+            string temporaryFile = file.FullName
+                + "."
+                + Path.GetRandomFileName()
+                + ".tmp";
+
+            try
+            {
+                await using Stream source = await response.Content.ReadAsStreamAsync(
+                    cancellationToken).ConfigureAwait(false);
+
+                await using (FileStream destination = new(
+                    temporaryFile,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous))
+                {
+                    await source.CopyToAsync(
+                        destination,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                File.Move(
+                    temporaryFile,
+                    file.FullName,
+                    true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryFile))
+                {
+                    File.Delete(temporaryFile);
+                }
+            }
         }
+
+        #endregion
+
     }
 }
