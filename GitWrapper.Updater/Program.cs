@@ -253,14 +253,21 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             versionFilter: new Regex(@".*git-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/git/git"));
 
+                        var dependenciesUpdated = false;
                         dependencies.ForEach(dep =>
                         {
                             if (dep.Update(dryRun))
                             {
                                 WriteLine($"  Dependency '{dep.Name}' outdated");
-                                updated = updated || true;
+                                dependenciesUpdated = true;
                             }
                         });
+
+                        if (dependenciesUpdated)
+                        {
+                            file.Save(dryRun);
+                            updated = true;
+                        }
 
                         version = project.GetVersion();
                         if (updated && false == dryRun)

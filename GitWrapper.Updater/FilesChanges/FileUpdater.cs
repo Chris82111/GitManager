@@ -18,9 +18,12 @@
             Lines = File.ReadAllLines(_file.FullName);
         }
 
-        public void Save()
+        public void Save(bool dryRun = false)
         {
-            File.WriteAllLines(_file.FullName, Lines);
+            if (false == dryRun)
+            {
+                File.WriteAllLines(_file.FullName, Lines);
+            }
         }
     }
 }
