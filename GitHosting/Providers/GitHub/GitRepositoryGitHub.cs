@@ -251,13 +251,13 @@ public class GitRepositoryGitHub : GitRepository
         return result;
     }
 
-    /// <inheritdoc />
-    public override async Task<GitHostingTagDto?> GetLatestTagsAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var list = await GetTagsAsync(RepoTags);
-
-        return list
+    /// <summary>
+    /// Gets or sets a filter used to determine the latest tag from a list of tags.
+    /// </summary>
+    public Func<List<GitHostingTagDto>, GitHostingTagDto?> LatestTagFilter =
+        (list) =>
+        {
+            return list
             .Where(tag => !Regex.IsMatch(
                 tag.Name,
                 @"(?:^|[-._])(rc|beta|alpha)(?:[-._]|\d|$)",
@@ -270,6 +270,15 @@ public class GitRepositoryGitHub : GitRepository
             .OrderByDescending(tag => tag.Version)
             .Select(tag => tag.Tag)
             .FirstOrDefault();
+        };
+
+    /// <inheritdoc />
+    public override async Task<GitHostingTagDto?> GetLatestTagsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var list = await GetTagsAsync(RepoTags);
+
+        return LatestTagFilter(list);
     }
 
     #region Private Methods
