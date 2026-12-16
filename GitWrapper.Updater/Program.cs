@@ -48,6 +48,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
+            args = ["c"];
             int result = -1;
 
             if (0 == args.Length)
@@ -220,7 +221,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*zlibUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*zlibSha256\s*=\s*""([^""]*)""\s*"),
-                            versionFilter: new Regex(@".*zlib-(\d+)\.(\d+)\.tar\.gz$"),
+                            versionFilter: new Regex(@".*zlib-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/madler/zlib"));
 
                         dependencies.Add(new FileEditor(
@@ -228,7 +229,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*openSslUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*openSslSha256\s*=\s*""([^""]*)""\s*"),
-                            versionFilter: new Regex(@".*openssl-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
+                            versionFilter: new Regex(@".*openssl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/openssl/openssl"));
 
                         dependencies.Add(new FileEditor(
@@ -236,7 +237,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libpslUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libpslSha256\s*=\s*""([^""]*)""\s*"),
-                            versionFilter: new Regex(@".*libpsl-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
+                            versionFilter: new Regex(@".*libpsl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/rockdaboot/libpsl"));
 
                         dependencies.Add(new FileEditor(
@@ -244,13 +245,13 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libcurlUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libcurlSha256\s*=\s*""([^""]*)""\s*"),
-                            versionFilter: new Regex(@".*curl-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
+                            versionFilter: new Regex(@".*curl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/curl/curl"));
 
               
                         var gitLineFilterUrl = new Regex(@"\s*(?i:ENV)\s*gitUrl\s*=\s*""([^""]*)""\s*");
                         var gitLineFilterHash = new Regex(@"\s*(?i:ENV)\s*gitSign\s*=\s*""([^""]*)""\s*");
-                        var gitVersionFilter = new Regex(@"^.*git-(\d+)(?:\.(\d+)){1,3}\.tar\.gz$");
+                        var gitVersionFilter = new Regex(@"^.*git-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$");
 
                         int indexGitArchive = -1;
                         int indexGitSign = -1;
@@ -258,7 +259,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         string[] gitLineUrl = new string[3];
                         string[] gitLineHash = new string[3];
 
-                        var t = new GitSourceRepositoryInfo(
+                        var gitSource = new GitSourceRepositoryInfo(
                             GitRepository.GetStandardHttpClient(),
                             loadVersionLogic: async (source) =>
                             {
@@ -292,7 +293,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                                 file.Lines[indexGitSign] = $"{gitLineHash[0]}{gitLineHash[1]}{gitLineHash[2]}";
                             });
 
-                        await t.Upgrade(dryRun);
+                        await gitSource.Upgrade(dryRun);
 
                         var dependenciesUpdated = false;
                         dependencies.ForEach(dep =>
