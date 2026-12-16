@@ -25,9 +25,9 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
         private readonly int _indexHash;
         private readonly string _newUrl;
 
-        private int Index(Regex filter)
+        public static int Index(string[] lines, Regex filter)
         {
-            var indices = _fileUpdater.Lines
+            var indices = lines
                .Select((line, index) => (line, index))
                .Where(x => filter.IsMatch(x.line))
                .Select(x => x.index)
@@ -56,8 +56,8 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
         {
             Name = name;
             _fileUpdater = fileUpdater;
-            _indexUrl = Index(lineFilterUrl);
-            _indexHash = Index(lineFilterHash);
+            _indexUrl = Index(_fileUpdater.Lines, lineFilterUrl);
+            _indexHash = Index(_fileUpdater.Lines, lineFilterHash);
 
 
             Match match;

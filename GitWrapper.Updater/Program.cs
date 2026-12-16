@@ -1,4 +1,6 @@
-﻿using Chris82111.GitManager.GitHosting.Versioning;
+﻿using Chris82111.GitManager.GitHosting;
+using Chris82111.GitManager.GitHosting.Repositories;
+using Chris82111.GitManager.GitHosting.Versioning;
 using Chris82111.GitManager.GitWrapper.Updater.DotNetUpdates;
 using Chris82111.GitManager.GitWrapper.Updater.FilesChanges;
 using System.Text.RegularExpressions;
@@ -245,13 +247,52 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             versionFilter: new Regex(@".*curl-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
                             repositoryUrl: @"https://github.com/curl/curl"));
 
-                        dependencies.Add(new FileEditor(
-                            "git",
-                            file,
-                            lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*gitUrl\s*=\s*""([^""]*)""\s*"),
-                            lineFilterHash: new Regex(@"\s*(?i:ENV)\s*gitSha256\s*=\s*""([^""]*)""\s*"),
-                            versionFilter: new Regex(@".*git-(\d+)\.(\d+)\.(\d+)\.tar\.gz$"),
-                            repositoryUrl: @"https://github.com/git/git"));
+              
+                        var gitLineFilterUrl = new Regex(@"\s*(?i:ENV)\s*gitUrl\s*=\s*""([^""]*)""\s*");
+                        var gitLineFilterHash = new Regex(@"\s*(?i:ENV)\s*gitSign\s*=\s*""([^""]*)""\s*");
+                        var gitVersionFilter = new Regex(@"^.*git-(\d+)(?:\.(\d+)){1,3}\.tar\.gz$");
+
+                        int indexGitArchive = -1;
+                        int indexGitSign = -1;
+
+                        string[] gitLineUrl = new string[3];
+                        string[] gitLineHash = new string[3];
+
+                        var t = new GitSourceRepositoryInfo(
+                            GitRepository.GetStandardHttpClient(),
+                            loadVersionLogic: async (source) =>
+                            {
+                                indexGitArchive = FileEditor.Index(file.Lines, gitLineFilterUrl);
+                                indexGitSign = FileEditor.Index(file.Lines, gitLineFilterHash);
+
+                                var match = gitLineFilterUrl.Match(file.Lines[indexGitArchive]);
+                                var group = match.Groups[1];
+
+                                gitLineUrl[0] = file.Lines[indexGitArchive][..group.Index];
+                                gitLineUrl[1] = group.Value;
+                                gitLineUrl[2] = file.Lines[indexGitArchive][(group.Index + group.Length)..];
+
+                                match = gitLineFilterHash.Match(file.Lines[indexGitSign]);
+                                group = match.Groups[1];
+
+                                gitLineHash[0] = file.Lines[indexGitSign][..group.Index];
+                                gitLineHash[1] = group.Value;
+                                gitLineHash[2] = file.Lines[indexGitSign][(group.Index + group.Length)..];
+
+                                return new ListVersion(Path.GetFileName(gitLineUrl[1]), gitVersionFilter);
+                            },
+                            upgradeLogic: async (source) =>
+                            {
+                                var collection = (await source.GetVersionsAsync()).Cast<GitSourceRepositoryInfo.GitSourceInfo>().ToList();
+
+                                gitLineUrl[1] = collection[0].ArchiveLink;
+                                file.Lines[indexGitArchive] = $"{gitLineUrl[0]}{gitLineUrl[1]}{gitLineUrl[2]}";
+
+                                gitLineHash[1] = collection[0].SignLink;
+                                file.Lines[indexGitSign] = $"{gitLineHash[0]}{gitLineHash[1]}{gitLineHash[2]}";
+                            });
+
+                        await t.Upgrade(dryRun);
 
                         var dependenciesUpdated = false;
                         dependencies.ForEach(dep =>
