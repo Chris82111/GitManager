@@ -146,6 +146,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Archive NuGet pack inputs
+        run: tar -czf "$RUNNER_TEMP/nuget-pack-inputs.tar.gz" --exclude='./.git' --exclude='./update.patch' --exclude='./release-build.tar.gz' -C "$GITHUB_WORKSPACE" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-pack-inputs
+          path: ${{ runner.temp }}/nuget-pack-inputs.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   test:
     needs:
       - update
@@ -221,11 +231,19 @@ jobs:
         run: |
           git switch --create "$BRANCH_NAME"
           git apply update.patch
+          rm update.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --all
           git commit -m "Update bundled Git versions"
           git push --set-upstream origin "$BRANCH_NAME"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-pack-inputs
+
+      - name: Restore Linux build and packaging inputs
+        run: tar -xzf nuget-pack-inputs.tar.gz
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -234,7 +252,7 @@ jobs:
           cache-dependency-path: '**/*.csproj'
 
       - name: Build NuGet packages
-        run: dotnet pack GitManager.slnx --configuration Release --output artifacts/packages
+        run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
 
   create-pull-request:
     needs:
