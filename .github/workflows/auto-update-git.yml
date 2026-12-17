@@ -236,13 +236,60 @@ jobs:
       - name: Build NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --output artifacts/packages
 
+  create-pull-request:
+    needs:
+      - update
+      - finalize
+    if: needs.update.outputs.has_update == 'true' && needs.finalize.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Create pull request for successful update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          HEAD_BRANCH: ${{ needs.update.outputs.branch_name }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          existing_pr="$(gh pr list \
+            --repo "$GH_REPO" \
+            --state open \
+            --head "$HEAD_REPOSITORY_OWNER:$HEAD_BRANCH" \
+            --base "$BASE_BRANCH" \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [[ -n "$existing_pr" ]]; then
+            echo "Pull request #$existing_pr already exists for $HEAD_BRANCH into $BASE_BRANCH."
+            exit 0
+          fi
+
+          cat > pull-request-body.md <<EOF
+          This pull request contains an automatic update to bundled Git versions and dependencies.
+
+          The update workflow completed its Linux Release build, Linux and Windows tests, and NuGet package creation successfully. Packages are not published automatically.
+
+          Workflow run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID
+          EOF
+
+          gh pr create \
+            --repo "$GH_REPO" \
+            --head "$HEAD_BRANCH" \
+            --base "$BASE_BRANCH" \
+            --title "Update bundled Git versions" \
+            --body-file pull-request-body.md
+
   report-failure:
     needs:
       - update
       - build
       - test
       - finalize
-    if: ${{ always() && (needs.update.result == 'failure' || needs.build.result == 'failure' || needs.test.result == 'failure' || needs.finalize.result == 'failure') }}
+      - create-pull-request
+    if: ${{ always() && (needs.update.result == 'failure' || needs.build.result == 'failure' || needs.test.result == 'failure' || needs.finalize.result == 'failure' || needs.create-pull-request.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -256,6 +303,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           TEST_RESULT: ${{ needs.test.result }}
           FINALIZE_RESULT: ${{ needs.finalize.result }}
+          PULL_REQUEST_RESULT: ${{ needs.create-pull-request.result }}
         shell: bash
         run: |
           title="Automatic Git update failed (run $GITHUB_RUN_ID)"
@@ -279,6 +327,7 @@ jobs:
           - Linux build job: $BUILD_RESULT
           - Windows/Linux test matrix: $TEST_RESULT
           - Commit/package creation job: $FINALIZE_RESULT
+          - Pull request creation job: $PULL_REQUEST_RESULT
 
           Failed steps:
           $failed_steps
