@@ -48,7 +48,6 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
-            args = ["c"];
             int result = -1;
 
             if (0 == args.Length)
@@ -120,7 +119,8 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         }
 
         private static readonly Lazy<SolutionInfo> _lazySolutionInfo = new(
-            () => SolutionInfo.Create(@"./../../../.."));
+            () => SolutionInfo.Create(
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"))));
 
         private static SolutionInfo _solution => _lazySolutionInfo.Value;
 
@@ -140,7 +140,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            await project.UpdateAsync();
+                            updated = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
@@ -210,7 +210,11 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                             }
                         }
 
-                        var dockerfile = new FileInfo(@"./../../../../GitWrapper.Static.LinuxX64/Lib/Dockerfile");
+                        var dockerfile = new FileInfo(Path.Combine(
+                            _solution.SolutionDirectory,
+                            "GitWrapper.Static.LinuxX64",
+                            "Lib",
+                            "Dockerfile"));
 
                         var file = new FileUpdater(dockerfile.FullName);
 
@@ -334,7 +338,11 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         }
 
                         var xml = new XmlFileUpdater(
-                            @"./../../../../GitWrapper.Static.WindowsX64/Lib/GitWindows.props",
+                            Path.Combine(
+                                _solution.SolutionDirectory,
+                                "GitWrapper.Static.WindowsX64",
+                                "Lib",
+                                "GitWindows.props"),
                             new Regex(@".*MinGit-(\d+)\.(\d+)\.(\d+)\.?(\d+)?-64-bit\.zip$"),
                             @"https://github.com/git-for-windows/git");
 
