@@ -45,7 +45,7 @@ namespace Chris82111.GitManager.GitWrapper.Tests
             github.com,github.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
             github.com,github.org,!github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
             gitlab.com,git???.org,!github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-            """.Split(Environment.NewLine);
+            """.Split(["\r\n", "\n", "\r"], StringSplitOptions.None);
 
             var factory = KnownHostEntryFactory.Create(lines);
             Assert.HasCount(31, factory);
