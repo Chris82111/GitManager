@@ -60,8 +60,8 @@ ENV zlibSha256="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 
 # (4) Build OpenSSL
 # Update: https://github.com/openssl/openssl/releases
-ENV openSslUrl="https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz"
-ENV openSslSha256="50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
+ENV openSslUrl="https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz"
+ENV openSslSha256="cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"
 
 # (5) Build libpsl
 # Update: https://www.linuxfromscratch.org/blfs/view/svn/basicnet/libpsl.html
@@ -72,8 +72,8 @@ ENV libpslSha256="93941f85a1e7bd593fa94f299233cb5dfc91cd144fd9a78a6ceb75001c5b03
 # (6) Build libcurl (Git HTTPS support)
 # Update: https://curl.se/download.html
 # Update: https://github.com/curl/curl/releases
-ENV libcurlUrl="https://github.com/curl/curl/releases/download/curl-8_23_0/curl-8.23.0.tar.gz"
-ENV libcurlSha256="e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49"
+ENV libcurlUrl="https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.gz"
+ENV libcurlSha256="879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4"
 
 # (7) Build Git
 # Update: https://git-scm.com/install/source
