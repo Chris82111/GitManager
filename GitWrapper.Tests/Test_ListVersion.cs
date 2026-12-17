@@ -100,18 +100,12 @@ namespace Chris82111.GitManager.GitWrapper.Tests
 
             v1 = new ListVersion("1");
             v2 = new ListVersion("1.0");
-            Assert.IsFalse(ListVersion.Equals(v1, v2));
-
-            v1 = new ListVersion("1.0");
-            v2 = new ListVersion("1");
-            Assert.IsFalse(ListVersion.Equals(v1, v2));
-
-            v1 = new ListVersion("1");
-            v2 = new ListVersion("1.0");
+            Assert.ThrowsExactly<FormatException>(() => ListVersion.Equals(v1, v2));
             Assert.IsTrue(ListVersion.Equals(v1, v2, VersionComparisonMode.ZeroPadded));
 
             v1 = new ListVersion("1.0");
             v2 = new ListVersion("1");
+            Assert.ThrowsExactly<FormatException>(() => ListVersion.Equals(v1, v2));
             Assert.IsTrue(ListVersion.Equals(v1, v2, VersionComparisonMode.ZeroPadded));
 
             ListVersion left = new("1.2.3");
