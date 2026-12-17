@@ -17,7 +17,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     outputs:
-      has_update: ${{ steps.update.outputs.has_update || steps.check.outputs.has_update }}
+      has_update: ${{ steps.update.outputs.has_update == 'true' || steps.check.outputs.has_update == 'true' }}
       branch_name: ${{ steps.branch.outputs.branch_name }}
     steps:
       - uses: actions/checkout@v4
@@ -104,8 +104,52 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  test:
+  build:
     needs: update
+    if: needs.update.outputs.has_update == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: git-update-patch
+
+      - name: Check out update branch changes
+        env:
+          BRANCH_NAME: ${{ needs.update.outputs.branch_name }}
+        shell: bash
+        run: |
+          git switch --create "$BRANCH_NAME"
+          git apply update.patch
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build complete solution
+        run: dotnet build GitManager.slnx --configuration Release
+
+      - name: Archive Release build outputs
+        run: find . -type d -path '*/bin/Release/net10.0' -print0 | tar --null -T - -czf release-build.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-build
+          path: release-build.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs:
+      - update
+      - build
     if: needs.update.outputs.has_update == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -139,19 +183,23 @@ jobs:
           cache: true
           cache-dependency-path: '**/*.csproj'
 
-      - name: Build complete solution
-        shell: bash
-        run: |
-          dotnet build GitManager.slnx --configuration Release ${{ matrix.os == 'windows-latest' && '-p:EnableStaticGitUseLinux=false' || '' }}
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
 
-      - name: Run tests
-        shell: bash
-        run: |
-          dotnet test GitManager.slnx --configuration Release --no-build ${{ matrix.os == 'windows-latest' && '-p:EnableStaticGitUseLinux=false' || '' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-build
 
-  publish:
+      - name: Restore Linux Release build outputs
+        run: tar -xzf release-build.tar.gz
+
+      - name: Run tests using Linux build outputs
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+
+  finalize:
     needs:
       - update
+      - build
       - test
     if: needs.update.outputs.has_update == 'true' && needs.test.result == 'success'
     runs-on: ubuntu-latest
@@ -188,102 +236,13 @@ jobs:
       - name: Build NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --output artifacts/packages
 
-      - name: Find packages with newer versions
-        id: compare
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import glob
-          import json
-          import os
-          import urllib.error
-          import urllib.request
-          import zipfile
-          import xml.etree.ElementTree as ET
-
-          def version_key(value):
-              value = value.split("+", 1)[0]
-              core, separator, prerelease = value.partition("-")
-              numbers = [int(part) for part in core.split(".")]
-              while len(numbers) > 1 and numbers[-1] == 0:
-                  numbers.pop()
-              prerelease_key = []
-              if separator:
-                  for part in prerelease.split("."):
-                      prerelease_key.append((0, int(part)) if part.isdigit() else (1, part.lower()))
-              return numbers, bool(separator), prerelease_key
-
-          def compare(left, right):
-              left_numbers, left_is_prerelease, left_pre = version_key(left)
-              right_numbers, right_is_prerelease, right_pre = version_key(right)
-              width = max(len(left_numbers), len(right_numbers))
-              left_numbers += [0] * (width - len(left_numbers))
-              right_numbers += [0] * (width - len(right_numbers))
-              if left_numbers != right_numbers:
-                  return (left_numbers > right_numbers) - (left_numbers < right_numbers)
-              if left_is_prerelease != right_is_prerelease:
-                  return 1 if left_is_prerelease else -1
-              return (left_pre > right_pre) - (left_pre < right_pre)
-
-          newer = []
-          for package_path in sorted(glob.glob("artifacts/packages/*.nupkg")):
-              with zipfile.ZipFile(package_path) as package:
-                  nuspec_path = next(name for name in package.namelist() if name.endswith(".nuspec"))
-                  root = ET.fromstring(package.read(nuspec_path))
-              metadata = next(node for node in root.iter() if node.tag.endswith("metadata"))
-              package_id = next(node.text for node in metadata if node.tag.endswith("id"))
-              package_version = next(node.text for node in metadata if node.tag.endswith("version"))
-              url = f"https://api.nuget.org/v3-flatcontainer/{package_id.lower()}/index.json"
-              try:
-                  with urllib.request.urlopen(url, timeout=30) as response:
-                      published_versions = json.load(response)["versions"]
-              except urllib.error.HTTPError as error:
-                  if error.code != 404:
-                      raise
-                  published_versions = []
-
-              latest = max(published_versions, key=version_key) if published_versions else None
-              if latest is None or compare(package_version, latest) > 0:
-                  newer.append((package_path, package_id, package_version, latest or "none"))
-
-          with open("new-packages.txt", "w", encoding="utf-8") as output:
-              for package_path, _, _, _ in newer:
-                  output.write(package_path + "\n")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"has_newer={'true' if newer else 'false'}\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("### NuGet package versions\n")
-              if newer:
-                  for _, package_id, package_version, latest in newer:
-                      summary.write(f"- Publishing `{package_id}` `{package_version}` (latest published: `{latest}`)\n")
-              else:
-                  summary.write("No package version is newer than its published NuGet version.\n")
-          PY
-
-      - name: Publish newer NuGet packages
-        if: steps.compare.outputs.has_newer == 'true'
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        shell: bash
-        run: |
-          if [[ -z "$NUGET_API_KEY" ]]; then
-            echo "NUGET_API_KEY is not configured." >&2
-            exit 1
-          fi
-          while IFS= read -r package_path; do
-            dotnet nuget push "$package_path" \
-              --api-key "$NUGET_API_KEY" \
-              --source https://api.nuget.org/v3/index.json \
-              --skip-duplicate
-          done < new-packages.txt
-
   report-failure:
     needs:
       - update
+      - build
       - test
-      - publish
-    if: ${{ always() && (needs.update.result == 'failure' || needs.test.result == 'failure' || needs.publish.result == 'failure') }}
+      - finalize
+    if: ${{ always() && (needs.update.result == 'failure' || needs.build.result == 'failure' || needs.test.result == 'failure' || needs.finalize.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -294,8 +253,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           UPDATE_RESULT: ${{ needs.update.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          PUBLISH_RESULT: ${{ needs.publish.result }}
+          FINALIZE_RESULT: ${{ needs.finalize.result }}
         shell: bash
         run: |
           title="Automatic Git update failed (run $GITHUB_RUN_ID)"
@@ -316,13 +276,14 @@ jobs:
           - Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           - Trigger: $GITHUB_EVENT_NAME
           - Update job: $UPDATE_RESULT
-          - Windows/Linux test job: $TEST_RESULT
-          - Package publishing job: $PUBLISH_RESULT
+          - Linux build job: $BUILD_RESULT
+          - Windows/Linux test matrix: $TEST_RESULT
+          - Commit/package creation job: $FINALIZE_RESULT
 
           Failed steps:
           $failed_steps
 
-          Review the workflow run above for complete error output. Packages are only published after both platform builds and tests succeed.
+          Review the workflow run above for complete error output. NuGet packages are created after successful tests but are not published by this workflow.
           EOF
 
           gh issue create --title "$title" --body-file failure-issue.md
