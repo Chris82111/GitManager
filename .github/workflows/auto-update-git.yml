@@ -1,9 +1,9 @@
 name: Automatic Git updates
 
 on:
-  push:
-    branches:
-      - task-github_action_auto_update
+  schedule:
+    - cron: '0 18 * * 5'
+      timezone: Europe/Berlin
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     outputs:
-      has_update: ${{ steps.update.outputs.has_update == 'true' || steps.check.outputs.has_update == 'true' }}
+      has_update: ${{ steps.update.outputs.has_update == 'true' }}
       branch_name: ${{ steps.branch.outputs.branch_name }}
     steps:
       - uses: actions/checkout@v4
