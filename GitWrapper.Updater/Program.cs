@@ -1,0 +1,444 @@
+﻿using Chris82111.GitManager.GitHosting;
+using Chris82111.GitManager.GitHosting.Repositories;
+using Chris82111.GitManager.GitHosting.Versioning;
+using Chris82111.GitManager.GitWrapper.Updater.DotNetUpdates;
+using Chris82111.GitManager.GitWrapper.Updater.FilesChanges;
+using System.Text.RegularExpressions;
+
+namespace Chris82111.GitManager.GitWrapper.Updater
+{
+    internal class Program
+    {
+        private static readonly string[] _commands =
+        [
+            "Help",
+            "Check",
+            "Update",
+        ];
+
+        private static readonly string[] _commandsLower = _commands.ToList().Select(s => s.ToLower()).ToArray();
+
+        private static readonly string _commandConcat = ((Func<string[], string>)(arguments =>
+        {
+            if (0 == arguments.Length)
+            {
+                return string.Empty;
+            }
+
+            if (1 == arguments.Length)
+            {
+                return $"\"{arguments[0]}\"";
+            }
+
+            return $"{string.Join(", ", arguments[..^1].Select(x => $"\"{x}\""))}, or \"{arguments[^1]}\"";
+
+        }))(_commands);
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="args"></param>
+        /// <returns>
+        ///         -1: error
+        /// <br/>    0: Help:   Showed help text
+        /// <br/>    0: Check:  No update is required
+        /// <br/>    0: Update: An update was not necessary
+        /// <br/>    1: Check:  An update is necessary
+        /// <br/>    1: Update: An update was performed
+        /// </returns>
+        static async Task<int> Main(string[] args)
+        {
+            args = ["c"];
+            int result = -1;
+
+            if (0 == args.Length)
+            {
+                Console.WriteLine($"Use {_commandConcat}");
+                return -1;
+            }
+
+            if (1 < args.Length)
+            {
+                Console.WriteLine($"Use one of {_commandConcat}");
+                return -1;
+            }
+
+            var command = GetCommands(args[0]);
+
+            if (0 == command.Length)
+            {
+                Console.WriteLine("Unknown command");
+                return -1;
+            }
+
+            if (1 < command.Length)
+            {
+                Console.WriteLine("ambiguous command");
+                return -1;
+            }
+                        
+            switch (command[0])
+            {
+                case "help":
+                    Console.WriteLine($"Use one of {_commandConcat}");
+                    result = 0;
+                    break;
+
+                case "check":
+                    Console.WriteLine("Check");
+                    if (await UpdateDependenciesAsync(dryRun: true))
+                    {
+                        Console.WriteLine("An update is necessary.");
+                        result = 1;
+                    }
+                    else
+                    {
+                        Console.WriteLine("No update is required.");
+                        result = 0;
+                    }
+                    break;
+
+                case "update":
+                    if (await UpdateDependenciesAsync(dryRun: false))
+                    {
+                        Console.WriteLine("An update was performed.");
+                        result = 1;
+                    }
+                    else
+                    {
+                        Console.WriteLine("An update was not necessary.");
+                        result = 0;
+                    }
+                    break;
+
+                default:
+                    Console.WriteLine("Command not implemented.");
+                    return -1;
+            }
+
+            return result;
+        }
+
+        private static readonly Lazy<SolutionInfo> _lazySolutionInfo = new(
+            () => SolutionInfo.Create(@"./../../../.."));
+
+        private static SolutionInfo _solution => _lazySolutionInfo.Value;
+
+        private static async Task<bool> UpdateDependenciesAsync(bool dryRun = false)
+        {
+            bool result = false;
+            bool updated;
+            ListVersion version;
+            foreach (var project in _solution.Projects)
+            {
+                updated = false;
+
+                switch (project.ToString())
+                {
+                    case "GitHosting":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            await project.UpdateAsync();
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Core":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Static.Any":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Static.LinuxX64":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+
+                        var dockerfile = new FileInfo(@"./../../../../GitWrapper.Static.LinuxX64/Lib/Dockerfile");
+
+                        var file = new FileUpdater(dockerfile.FullName);
+
+                        var dependencies = new List<FileEditor>(5);
+
+                        dependencies.Add(new FileEditor(
+                            "zlib",
+                            file,
+                            lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*zlibUrl\s*=\s*""([^""]*)""\s*"),
+                            lineFilterHash: new Regex(@"\s*(?i:ENV)\s*zlibSha256\s*=\s*""([^""]*)""\s*"),
+                            versionFilter: new Regex(@".*zlib-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
+                            repositoryUrl: @"https://github.com/madler/zlib"));
+
+                        dependencies.Add(new FileEditor(
+                            "openSsl",
+                            file,
+                            lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*openSslUrl\s*=\s*""([^""]*)""\s*"),
+                            lineFilterHash: new Regex(@"\s*(?i:ENV)\s*openSslSha256\s*=\s*""([^""]*)""\s*"),
+                            versionFilter: new Regex(@".*openssl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
+                            repositoryUrl: @"https://github.com/openssl/openssl"));
+
+                        dependencies.Add(new FileEditor(
+                            "libpsl",
+                            file,
+                            lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libpslUrl\s*=\s*""([^""]*)""\s*"),
+                            lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libpslSha256\s*=\s*""([^""]*)""\s*"),
+                            versionFilter: new Regex(@".*libpsl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
+                            repositoryUrl: @"https://github.com/rockdaboot/libpsl"));
+
+                        dependencies.Add(new FileEditor(
+                            "libcurl",
+                            file,
+                            lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libcurlUrl\s*=\s*""([^""]*)""\s*"),
+                            lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libcurlSha256\s*=\s*""([^""]*)""\s*"),
+                            versionFilter: new Regex(@".*curl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
+                            repositoryUrl: @"https://github.com/curl/curl"));
+
+              
+                        var gitLineFilterUrl = new Regex(@"\s*(?i:ENV)\s*gitUrl\s*=\s*""([^""]*)""\s*");
+                        var gitLineFilterHash = new Regex(@"\s*(?i:ENV)\s*gitSign\s*=\s*""([^""]*)""\s*");
+                        var gitVersionFilter = new Regex(@"^.*git-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$");
+
+                        int indexGitArchive = -1;
+                        int indexGitSign = -1;
+
+                        string[] gitLineUrl = new string[3];
+                        string[] gitLineHash = new string[3];
+
+                        var gitSource = new GitSourceRepositoryInfo(
+                            GitRepository.GetStandardHttpClient(),
+                            loadVersionLogic: async (source) =>
+                            {
+                                indexGitArchive = FileEditor.Index(file.Lines, gitLineFilterUrl);
+                                indexGitSign = FileEditor.Index(file.Lines, gitLineFilterHash);
+
+                                var match = gitLineFilterUrl.Match(file.Lines[indexGitArchive]);
+                                var group = match.Groups[1];
+
+                                gitLineUrl[0] = file.Lines[indexGitArchive][..group.Index];
+                                gitLineUrl[1] = group.Value;
+                                gitLineUrl[2] = file.Lines[indexGitArchive][(group.Index + group.Length)..];
+
+                                match = gitLineFilterHash.Match(file.Lines[indexGitSign]);
+                                group = match.Groups[1];
+
+                                gitLineHash[0] = file.Lines[indexGitSign][..group.Index];
+                                gitLineHash[1] = group.Value;
+                                gitLineHash[2] = file.Lines[indexGitSign][(group.Index + group.Length)..];
+
+                                return new ListVersion(Path.GetFileName(gitLineUrl[1]), gitVersionFilter);
+                            },
+                            upgradeLogic: async (source) =>
+                            {
+                                var collection = (await source.GetVersionsAsync()).Cast<GitSourceRepositoryInfo.GitSourceInfo>().ToList();
+
+                                gitLineUrl[1] = collection[0].ArchiveLink;
+                                file.Lines[indexGitArchive] = $"{gitLineUrl[0]}{gitLineUrl[1]}{gitLineUrl[2]}";
+
+                                gitLineHash[1] = collection[0].SignLink;
+                                file.Lines[indexGitSign] = $"{gitLineHash[0]}{gitLineHash[1]}{gitLineHash[2]}";
+                            });
+
+                        await gitSource.Upgrade(dryRun);
+
+                        var dependenciesUpdated = false;
+                        dependencies.ForEach(dep =>
+                        {
+                            if (dep.Update(dryRun))
+                            {
+                                WriteLine($"  Dependency '{dep.Name}' outdated");
+                                dependenciesUpdated = true;
+                            }
+                        });
+
+                        if (dependenciesUpdated)
+                        {
+                            file.Save(dryRun);
+                            updated = true;
+                        }
+
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Static.WindowsX64":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+
+                        var xml = new XmlFileUpdater(
+                            @"./../../../../GitWrapper.Static.WindowsX64/Lib/GitWindows.props",
+                            new Regex(@".*MinGit-(\d+)\.(\d+)\.(\d+)\.?(\d+)?-64-bit\.zip$"),
+                            @"https://github.com/git-for-windows/git");
+
+                        if (xml.Update(dryRun))
+                        {
+                            WriteLine($"  Dependency 'GitForWindows' outdated");
+                            updated = updated || true;
+                        }
+
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Tests":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    case "GitWrapper.Updater":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            updated = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if (updated && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || updated;
+                        break;
+
+                    default:
+                        throw new Exception($"Project '{project}' not supported");
+                }
+            }
+
+            return result;
+        }
+
+        private static string[] GetCommands(string argument)
+        {
+            // Exact match takes priority.
+            string? exactMatch = _commandsLower.FirstOrDefault(
+                command => string.Equals(command, argument, StringComparison.OrdinalIgnoreCase));
+
+            if (null != exactMatch)
+            {
+                return [exactMatch];
+            }
+
+            // Otherwise, accept only unique prefixes.
+            string[] matches = _commandsLower
+                .Where(command => command.StartsWith(argument, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
+            return matches;
+        }
+
+        private static string? GetCommand(string argument)
+        {
+            string[] matches = GetCommands(argument);
+
+            return matches.Length == 1 ? matches[0] : null;
+        }
+
+        private static void Write(string text)
+        {
+            Console.Write(text);
+        }
+
+        private static void WriteLine(string text)
+        {
+            Console.WriteLine(text);
+        }
+
+    }
+}

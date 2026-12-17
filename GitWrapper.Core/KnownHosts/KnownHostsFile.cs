@@ -684,7 +684,7 @@ namespace Chris82111.GitManager.GitWrapper.Core.KnownHosts
         /// Gets the path to the current user's default SSH <c>known_hosts</c> file.
         /// </summary>
         /// <remarks>
-        /// The methode return the default paths, not necessarily the paths configured in the user's SSH configuration
+        /// The method return the default paths, not necessarily the paths configured in the user's SSH configuration
         /// </remarks>
         /// <returns>
         ///         The path to <c>~/.ssh/known_hosts</c> on Linux or
@@ -702,7 +702,7 @@ namespace Chris82111.GitManager.GitWrapper.Core.KnownHosts
         /// Gets the path to the system-wide SSH <c>known_hosts</c> file.
         /// </summary>
         /// <remarks>
-        /// The methode return the default paths, not necessarily the paths configured in the user's SSH configuration
+        /// The method return the default paths, not necessarily the paths configured in the user's SSH configuration
         /// </remarks>
         /// <returns>
         ///         The path to <c>/etc/ssh/ssh_known_hosts</c> on Linux or

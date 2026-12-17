@@ -86,7 +86,8 @@ ENV libcurlSha256="e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72
 #   https://www.kernel.org/pub/software/scm/git/
 #   https://gitlab.com/gitlab-org/git/-/tags/junio-gpg-pub
 ENV gitUrl="https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.gz"
-ENV gitSha256="fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761"
+ENV gitSign="https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.sign"
+ENV gitGpgFingerprint="96E07AF25771955980DAD10020D04E5A713660A7"
 
 
 #------------------------------------------------------------------------------
@@ -465,15 +466,55 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
     rustc && \
   rm -rf /var/lib/apt/lists/*
 
+  RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    gnupg \
+    git
+
 WORKDIR /build
 
-ADD --checksum=sha256:${gitSha256} ${gitUrl} packed.tar.gz
+# Download Git source and signature
+RUN curl -fL "${gitUrl}" -o "packed.tar.gz" && \
+    curl -fL "${gitSign}" -o "packed.tar.sign"
+
+# Decompress the archive
+RUN gzip -d "packed.tar.gz"
+
+# Retrieve the public key
+RUN git init /tmp/git-key-temp && \
+    git -C /tmp/git-key-temp fetch --depth=1 \
+        https://gitlab.com/gitlab-org/git.git \
+        refs/tags/junio-gpg-pub && \
+    git -C /tmp/git-key-temp cat-file blob 'FETCH_HEAD^{blob}' \
+        > /tmp/junio-gpg-pub-complete.asc
+
+# Import the public key
+RUN gpg --import /tmp/junio-gpg-pub-complete.asc
+
+# Verify the fingerprint
+RUN \
+    actualFingerprint="$(gpg --with-colons --fingerprint | awk -F: '$1 == "fpr" { print $10; exit }')" && \
+    if [ "${actualFingerprint}" != "${gitGpgFingerprint}" ]; then \
+        echo "ERROR: GPG fingerprint mismatch!" >&2; \
+        echo "Expected: ${gitGpgFingerprint}" >&2; \
+        echo "Actual:   ${actualFingerprint:-<not found>}" >&2; \
+        exit 1; \
+    fi
+
+# Verify the Git signature
+RUN gpg --verify "packed.tar.sign" "packed.tar"
+
+# Clean up temporary files
+RUN rm -rf /tmp/git-key-temp \
+    /tmp/junio-gpg-pub-complete.asc \
+    /root/.gnupg \
+    "packed.tar.sign"
 
 RUN \
-  mkdir -p /build/git && \
-  tar xzf "packed.tar.gz" -C "/build/git" --strip-components=1 && \
-  rm -f "packed.tar.gz"
-
+    mkdir -p /build/git && \
+    tar xf "packed.tar" -C "/build/git" --strip-components=1 && \
+    rm -f "packed.tar"
+    
 COPY --from=zlib_stage    /opt/zlib /opt/zlib
 COPY --from=openssl_stage /opt/openssl /opt/openssl
 COPY --from=libpsl_stage  /opt/libpsl /opt/libpsl

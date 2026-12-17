@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Version>1.0.0</Version>
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
@@ -24,6 +25,10 @@
     <PackageReference Include="Chris82111.GitManager.GitWrapper.Static.LinuxX64" Version="1.0.0" />
     <PackageReference Include="Chris82111.GitManager.GitWrapper.Static.WindowsX64" Version="1.0.0" />
     <PackageReference Include="Chris82111.GitManager.GitWrapper.Core" Version="1.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GitHosting\GitHosting.csproj" />
   </ItemGroup>
 
   <ItemGroup>
