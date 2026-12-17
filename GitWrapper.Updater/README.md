@@ -56,3 +56,10 @@ Updates outdated NuGet packages and dependencies.
 
 If the provided parameter does not uniquely identify one of the supported commands,
 the application exits with code `-1`.
+
+Run a command from the repository root with:
+
+```shell
+dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj -- check
+dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj -- update
+```
