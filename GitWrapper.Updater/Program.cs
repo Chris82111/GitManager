@@ -127,12 +127,43 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         private static async Task<bool> UpdateDependenciesAsync(bool dryRun = false)
         {
             bool result = false;
-            bool updated;
             ListVersion version;
-            foreach (var project in _solution.Projects)
-            {
-                updated = false;
 
+            var coreUpdate = false; // uses: -
+            var linuxUpdate = false; // uses: core
+            var windowsUpdate = false; // uses: core
+            var anyUpdate = false; // uses: linux and windows
+            var testUpdate = false; // uses: any
+
+            var gitHostingUpdate = false; // uses: -
+            var updaterUpdate = false; // uses: gitHosting
+
+            var updateOrder = new List<string>
+            {
+                "GitHosting",
+                "GitWrapper.Core",
+                "GitWrapper.Static.LinuxX64",
+                "GitWrapper.Static.WindowsX64",
+                "GitWrapper.Static.Any",
+                "GitWrapper.Tests",
+                "GitWrapper.Updater",
+            };
+
+            var order = updateOrder
+                .Select((name, index) => (name, index))
+                .ToDictionary(x => x.name, x => x.index);
+
+            if (_solution.Projects.Any(project => !order.ContainsKey(project.Name)))
+            {
+                throw new InvalidOperationException("A project is missing from the update order.");
+            }
+
+            var projects = _solution.Projects
+                .OrderBy(project => order[project.Name])
+                .ToList();
+
+            foreach (var project in projects)
+            {
                 switch (project.ToString())
                 {
                     case "GitHosting":
@@ -140,20 +171,20 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            gitHostingUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
                             }
                         }
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if (gitHostingUpdate && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || gitHostingUpdate;
                         break;
 
                     case "GitWrapper.Core":
@@ -161,41 +192,20 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            coreUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
                             }
                         }
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if (coreUpdate && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
-                        break;
-
-                    case "GitWrapper.Static.Any":
-                        WriteLine($"Project: {project}");
-                        if (await project.IsOutdatedAsync())
-                        {
-                            WriteLine($"  NuGet outdated");
-                            updated = true;
-                            if (false == dryRun)
-                            {
-                                await project.UpdateAsync();
-                            }
-                        }
-                        version = project.GetVersion();
-                        if (updated && false == dryRun)
-                        {
-                            version.Numbers[^1] += 1;
-                            project.SetVersion(version);
-                        }
-                        WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || coreUpdate;
                         break;
 
                     case "GitWrapper.Static.LinuxX64":
@@ -203,7 +213,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            linuxUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
@@ -297,9 +307,8 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                                 file.Lines[indexGitSign] = $"{gitLineHash[0]}{gitLineHash[1]}{gitLineHash[2]}";
                             });
 
-                        await gitSource.Upgrade(dryRun);
-
                         var dependenciesUpdated = false;
+
                         dependencies.ForEach(dep =>
                         {
                             if (dep.Update(dryRun))
@@ -312,17 +321,23 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (dependenciesUpdated)
                         {
                             file.Save(dryRun);
-                            updated = true;
+                            linuxUpdate = true;
+                        }
+
+                        if (await gitSource.Upgrade(dryRun))
+                        {
+                            WriteLine($"  Dependency '{gitSource.Name}' outdated");
+                            linuxUpdate = true;
                         }
 
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if ((coreUpdate || linuxUpdate) && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || linuxUpdate;
                         break;
 
                     case "GitWrapper.Static.WindowsX64":
@@ -330,7 +345,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            windowsUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
@@ -349,17 +364,38 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (xml.Update(dryRun))
                         {
                             WriteLine($"  Dependency 'GitForWindows' outdated");
-                            updated = updated || true;
+                            windowsUpdate = true;
                         }
 
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if ((coreUpdate || windowsUpdate) && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || windowsUpdate;
+                        break;
+
+                    case "GitWrapper.Static.Any":
+                        WriteLine($"Project: {project}");
+                        if (await project.IsOutdatedAsync())
+                        {
+                            WriteLine($"  NuGet outdated");
+                            anyUpdate = true;
+                            if (false == dryRun)
+                            {
+                                await project.UpdateAsync();
+                            }
+                        }
+                        version = project.GetVersion();
+                        if ((linuxUpdate || windowsUpdate || anyUpdate) && false == dryRun)
+                        {
+                            version.Numbers[^1] += 1;
+                            project.SetVersion(version);
+                        }
+                        WriteLine($"  Version now {version}");
+                        result = result || anyUpdate;
                         break;
 
                     case "GitWrapper.Tests":
@@ -367,20 +403,20 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            testUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
                             }
                         }
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if ((anyUpdate || testUpdate) && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || testUpdate;
                         break;
 
                     case "GitWrapper.Updater":
@@ -388,20 +424,20 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         if (await project.IsOutdatedAsync())
                         {
                             WriteLine($"  NuGet outdated");
-                            updated = true;
+                            updaterUpdate = true;
                             if (false == dryRun)
                             {
                                 await project.UpdateAsync();
                             }
                         }
                         version = project.GetVersion();
-                        if (updated && false == dryRun)
+                        if ((gitHostingUpdate || updaterUpdate) && false == dryRun)
                         {
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
                         WriteLine($"  Version now {version}");
-                        result = result || updated;
+                        result = result || updaterUpdate;
                         break;
 
                     default:
