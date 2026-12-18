@@ -1,0 +1,182 @@
+name: Publish NuGet packages
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build, test, and publish NuGet packages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build solution
+        run: dotnet build GitManager.sln --configuration Release
+
+      - name: Run tests
+        run: dotnet test GitManager.sln --configuration Release --no-build --no-restore
+
+      - name: Pack all NuGet packages
+        run: dotnet pack GitManager.sln --configuration Release --output ./nupkgs --no-build --no-restore
+
+      - name: Prepare NuGet version checker
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          checker_dir="$RUNNER_TEMP/nuget-version-checker"
+          mkdir -p "$checker_dir"
+
+          cat > "$checker_dir/NuGetVersionChecker.csproj" <<'EOF_CSPROJ'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="NuGet.Versioning" Version="6.14.0" />
+            </ItemGroup>
+          </Project>
+          EOF_CSPROJ
+
+          cat > "$checker_dir/Program.cs" <<'EOF_CSHARP'
+          using System.IO.Compression;
+          using System.Net;
+          using System.Text.Json;
+          using System.Xml.Linq;
+          using NuGet.Versioning;
+
+          if (args.Length != 1)
+          {
+              throw new ArgumentException("Pass exactly one .nupkg file path.");
+          }
+
+          using ZipArchive archive = ZipFile.OpenRead(args[0]);
+          ZipArchiveEntry nuspec = archive.Entries.Single(entry =>
+              entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+
+          using Stream nuspecStream = nuspec.Open();
+          XDocument document = XDocument.Load(nuspecStream);
+          XElement metadata = document.Root?.Elements().FirstOrDefault(element =>
+              element.Name.LocalName == "metadata")
+              ?? throw new InvalidDataException("The package nuspec has no metadata element.");
+
+          string packageId = metadata.Elements().First(element =>
+              element.Name.LocalName == "id").Value;
+          string packageVersionText = metadata.Elements().First(element =>
+              element.Name.LocalName == "version").Value;
+          NuGetVersion packageVersion = NuGetVersion.Parse(packageVersionText);
+
+          using HttpClient httpClient = new();
+          string indexUrl = "https://api.nuget.org/v3-flatcontainer/"
+              + Uri.EscapeDataString(packageId.ToLowerInvariant()) + "/index.json";
+
+          using HttpResponseMessage response = await httpClient.GetAsync(indexUrl);
+
+          if (response.StatusCode == HttpStatusCode.NotFound)
+          {
+              Console.WriteLine("PUBLISH");
+              return;
+          }
+
+          response.EnsureSuccessStatusCode();
+
+          using JsonDocument json = await JsonDocument.ParseAsync(
+              await response.Content.ReadAsStreamAsync());
+
+          JsonElement versionsElement = json.RootElement.GetProperty("versions");
+          NuGetVersion? highestPublishedVersion = null;
+
+          foreach (JsonElement versionElement in versionsElement.EnumerateArray())
+          {
+              if (!NuGetVersion.TryParse(versionElement.GetString(), out NuGetVersion? version))
+              {
+                  continue;
+              }
+
+              if (highestPublishedVersion is null
+                  || VersionComparer.VersionRelease.Compare(version, highestPublishedVersion) > 0)
+              {
+                  highestPublishedVersion = version;
+              }
+          }
+
+          if (highestPublishedVersion is null
+              || VersionComparer.VersionRelease.Compare(packageVersion, highestPublishedVersion) > 0)
+          {
+              Console.WriteLine("PUBLISH");
+          }
+          else
+          {
+              Console.WriteLine("SKIP");
+          }
+          EOF_CSHARP
+
+          dotnet build "$checker_dir/NuGetVersionChecker.csproj" --configuration Release --verbosity quiet
+
+          echo "NUGET_VERSION_CHECKER=$checker_dir/bin/Release/net10.0/NuGetVersionChecker.dll" >> "$GITHUB_ENV"
+
+      - name: Publish newer package versions sequentially
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${NUGET_API_KEY:-}" ]]; then
+              echo "The NUGET_API_KEY secret is not configured." >&2
+              exit 1
+          fi
+
+          packages=(
+              "GitWrapper.Core"
+              "GitWrapper.Static.LinuxX64"
+              "GitWrapper.Static.WindowsX64"
+              "GitWrapper.Static.Any"
+          )
+
+          echo "## NuGet publishing results" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Package | Version | Result |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---:|---|" >> "$GITHUB_STEP_SUMMARY"
+
+          for package_id in "${packages[@]}"; do
+              mapfile -t package_files < <(
+                  find ./nupkgs -maxdepth 1 -type f -iname "${package_id}.*.nupkg" -print | sort
+              )
+
+              if [[ ${#package_files[@]} -ne 1 ]]; then
+                  echo "Expected exactly one package for ${package_id}, found ${#package_files[@]}." >&2
+                  exit 1
+              fi
+
+              package_file="${package_files[0]}"
+              decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
+
+              if [[ "$decision" == "PUBLISH" ]]; then
+                  echo "Publishing ${package_id}: ${package_file}"
+                  dotnet nuget push "$package_file" \
+                      --api-key "$NUGET_API_KEY" \
+                      --source "https://api.nuget.org/v3/index.json"
+                  echo "| ${package_id} | $(basename "$package_file" .nupkg | sed "s/^${package_id}.//") | Published |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$decision" == "SKIP" ]]; then
+                  echo "Skipping ${package_id}: the same or a newer version is already on NuGet.org."
+                  echo "| ${package_id} | $(basename "$package_file" .nupkg | sed "s/^${package_id}.//") | Skipped (same or newer version exists) |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                  echo "Unexpected version-check result for ${package_id}: ${decision}" >&2
+                  exit 1
+              fi
+          done
