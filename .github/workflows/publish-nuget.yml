@@ -162,10 +162,10 @@ jobs:
           set -euo pipefail
 
           packages=(
-              "GitWrapper.Core"
-              "GitWrapper.Static.LinuxX64"
-              "GitWrapper.Static.WindowsX64"
-              "GitWrapper.Static.Any"
+              "Chris82111.GitManager.GitWrapper.Core"
+              "Chris82111.GitManager.GitWrapper.Static.LinuxX64"
+              "Chris82111.GitManager.GitWrapper.Static.WindowsX64"
+              "Chris82111.GitManager.GitWrapper.Static.Any"
           )
 
           published_files=()
