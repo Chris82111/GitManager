@@ -31,12 +31,16 @@ jobs:
         run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
 
       - name: Create dummy Git archives
+        working-directory: .
         run: |
-          mkdir -p GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
-          touch GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
+          mkdir -p GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
+          touch GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
 
-          mkdir -p GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          touch GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1-64-bit.zip
+          mkdir -p GitWrapper.Static.WindowsX64/runtimes/win-x64/native
+          touch GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1-64-bit.zip
+
+          ls -l GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
+          ls -l GitWrapper.Static.WindowsX64/runtimes/win-x64/native
 
       - name: Run tests
         run: |
