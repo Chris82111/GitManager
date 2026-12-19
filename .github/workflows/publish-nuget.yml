@@ -30,10 +30,10 @@ jobs:
       - name: Create dummy Git archives
         run: |
           mkdir -p GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
-          touch GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
+          touch GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
 
           mkdir -p GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          touch GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1.2-64-bit.zip
+          touch GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1.2-64-bit.zip
 
       - name: Build solution
         run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
