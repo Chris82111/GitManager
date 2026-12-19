@@ -1,0 +1,356 @@
+name: Automatic Git updates
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+      timezone: Europe/Berlin
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automatic-git-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      has_update: ${{ steps.update.outputs.has_update == 'true' }}
+      branch_name: ${{ steps.branch.outputs.branch_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build updater
+        run: dotnet build GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release
+
+      - name: Check for updates
+        id: check
+        shell: bash
+        run: |
+          set +e
+          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- check
+          result=$?
+          set -e
+
+          case "$result" in
+            0)
+              echo "has_update=false" >> "$GITHUB_OUTPUT"
+              ;;
+            1)
+              echo "has_update=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Updater check failed with exit code $result." >&2
+              exit "$result"
+              ;;
+          esac
+
+      - name: Create update branch
+        id: branch
+        if: steps.check.outputs.has_update == 'true'
+        shell: bash
+        run: |
+          branch_name="auto_update-$(date -u +%y%m%d_%H%M)"
+          git switch --create "$branch_name"
+          echo "branch_name=$branch_name" >> "$GITHUB_OUTPUT"
+
+      - name: Apply updates
+        id: update
+        if: steps.check.outputs.has_update == 'true'
+        shell: bash
+        run: |
+          set +e
+          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- update
+          result=$?
+          set -e
+
+          case "$result" in
+            0)
+              echo "has_update=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            1)
+              echo "has_update=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Updater update failed with exit code $result." >&2
+              exit "$result"
+              ;;
+          esac
+
+          cd "$GITHUB_WORKSPACE"
+          if git diff --quiet; then
+            echo "Updater reported changes but modified no tracked files." >&2
+            exit 1
+          fi
+          git diff --binary HEAD --output=update.patch
+
+      - name: Upload update patch
+        if: steps.update.outputs.has_update == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-update-patch
+          path: update.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: update
+    if: needs.update.outputs.has_update == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: git-update-patch
+
+      - name: Check out update branch changes
+        env:
+          BRANCH_NAME: ${{ needs.update.outputs.branch_name }}
+        shell: bash
+        run: |
+          git switch --create "$BRANCH_NAME"
+          git apply update.patch
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build complete solution
+        run: dotnet build GitManager.slnx --configuration Release
+
+      - name: Archive Release build outputs
+        run: find . -type d -path '*/bin/Release/net10.0' -print0 | tar --null -T - -czf release-build.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-build
+          path: release-build.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Archive NuGet pack inputs
+        run: tar -czf "$RUNNER_TEMP/nuget-pack-inputs.tar.gz" --exclude='./.git' --exclude='./update.patch' --exclude='./release-build.tar.gz' -C "$GITHUB_WORKSPACE" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-pack-inputs
+          path: ${{ runner.temp }}/nuget-pack-inputs.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs:
+      - update
+      - build
+    if: needs.update.outputs.has_update == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: git-update-patch
+
+      - name: Check out update branch changes
+        env:
+          BRANCH_NAME: ${{ needs.update.outputs.branch_name }}
+        shell: bash
+        run: |
+          git switch --create "$BRANCH_NAME"
+          git apply update.patch
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-build
+
+      - name: Restore Linux Release build outputs
+        run: tar -xzf release-build.tar.gz
+
+      - name: Run tests using Linux build outputs
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+
+  finalize:
+    needs:
+      - update
+      - build
+      - test
+    if: needs.update.outputs.has_update == 'true' && needs.test.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: git-update-patch
+
+      - name: Commit update branch
+        env:
+          BRANCH_NAME: ${{ needs.update.outputs.branch_name }}
+        shell: bash
+        run: |
+          git switch --create "$BRANCH_NAME"
+          git apply update.patch
+          rm update.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit -m "Update bundled Git versions"
+          git push --set-upstream origin "$BRANCH_NAME"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-pack-inputs
+
+      - name: Restore Linux build and packaging inputs
+        run: tar -xzf nuget-pack-inputs.tar.gz
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build NuGet packages
+        run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
+
+  create-pull-request:
+    needs:
+      - update
+      - finalize
+    if: needs.update.outputs.has_update == 'true' && needs.finalize.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Create pull request for successful update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          HEAD_BRANCH: ${{ needs.update.outputs.branch_name }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          existing_pr="$(gh pr list \
+            --repo "$GH_REPO" \
+            --state open \
+            --head "$HEAD_REPOSITORY_OWNER:$HEAD_BRANCH" \
+            --base "$BASE_BRANCH" \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [[ -n "$existing_pr" ]]; then
+            echo "Pull request #$existing_pr already exists for $HEAD_BRANCH into $BASE_BRANCH."
+            exit 0
+          fi
+
+          cat > pull-request-body.md <<EOF
+          This pull request contains an automatic update to bundled Git versions and dependencies.
+
+          The update workflow completed its Linux Release build, Linux and Windows tests, and NuGet package creation successfully. Packages are not published automatically.
+
+          Workflow run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID
+          EOF
+
+          gh pr create \
+            --repo "$GH_REPO" \
+            --head "$HEAD_BRANCH" \
+            --base "$BASE_BRANCH" \
+            --title "Update bundled Git versions" \
+            --body-file pull-request-body.md
+
+  report-failure:
+    needs:
+      - update
+      - build
+      - test
+      - finalize
+      - create-pull-request
+    if: ${{ always() && (needs.update.result == 'failure' || needs.build.result == 'failure' || needs.test.result == 'failure' || needs.finalize.result == 'failure' || needs.create-pull-request.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Create failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPDATE_RESULT: ${{ needs.update.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          FINALIZE_RESULT: ${{ needs.finalize.result }}
+          PULL_REQUEST_RESULT: ${{ needs.create-pull-request.result }}
+        shell: bash
+        run: |
+          title="Automatic Git update failed (run $GITHUB_RUN_ID)"
+          if gh issue list --state all --search "$title in:title" --json title --jq '.[].title' | grep -Fxq "$title"; then
+            echo "An issue already exists for this failed workflow run."
+            exit 0
+          fi
+
+          failed_steps="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure") | .name as $job | .steps[] | select(.conclusion == "failure") | "\($job): \(.name)"] | .[]')"
+          if [[ -z "$failed_steps" ]]; then
+            failed_steps="See the workflow run for the failing step details."
+          fi
+
+          cat > failure-issue.md <<EOF
+          The automatic Git update workflow failed.
+
+          - Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          - Trigger: $GITHUB_EVENT_NAME
+          - Update job: $UPDATE_RESULT
+          - Linux build job: $BUILD_RESULT
+          - Windows/Linux test matrix: $TEST_RESULT
+          - Commit/package creation job: $FINALIZE_RESULT
+          - Pull request creation job: $PULL_REQUEST_RESULT
+
+          Failed steps:
+          $failed_steps
+
+          Review the workflow run above for complete error output. NuGet packages are created after successful tests but are not published by this workflow.
+          EOF
+
+          gh issue create --title "$title" --body-file failure-issue.md
