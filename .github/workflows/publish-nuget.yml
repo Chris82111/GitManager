@@ -14,6 +14,10 @@ jobs:
     name: Build, test, and publish NuGet packages
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: write
+      id-token: write
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -131,19 +135,17 @@ jobs:
 
           echo "NUGET_VERSION_CHECKER=$checker_dir/bin/Release/net10.0/NuGetVersionChecker.dll" >> "$GITHUB_ENV"
 
-      
+      - name: Authenticate with NuGet Trusted Publishing
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: Chris82111
+
       - name: Publish newer package versions sequentially
         id: publish
         shell: bash
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           set -euo pipefail
-
-          if [[ -z "${NUGET_API_KEY:-}" ]]; then
-              echo "The NUGET_API_KEY secret is not configured." >&2
-              exit 1
-          fi
 
           packages=(
               "GitWrapper.Core"
@@ -176,16 +178,10 @@ jobs:
               decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
 
               if [[ "$decision" == "PUBLISH" ]]; then
-                  echo "Publishing ${package_id}: ${package_file}"
+                  echo "Publishing command (not executed):"
+                  echo "dotnet nuget push \"$package_file\" --source \"https://api.nuget.org/v3/index.json\""
 
-                  dotnet nuget push "$package_file" \
-                      --api-key "$NUGET_API_KEY" \
-                      --source "https://int.nugettest.org/api/v2/package"
-
-                  published_files+=("$package_file")
-                  published_versions+=("$package_version")
-
-                  echo "| ${package_id} | ${package_version} | Published |" >> "$GITHUB_STEP_SUMMARY"
+                  echo "| ${package_id} | ${package_version} | Not published (test only) |" >> "$GITHUB_STEP_SUMMARY"
 
               elif [[ "$decision" == "SKIP" ]]; then
                   echo "Skipping ${package_id}: the same or a newer version is already on NuGet.org."
@@ -292,4 +288,3 @@ jobs:
           echo "- **Tag:** ${release_tag}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Highest version:** ${highest_version}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Packages attached:** ${#package_files[@]}" >> "$GITHUB_STEP_SUMMARY"
-
