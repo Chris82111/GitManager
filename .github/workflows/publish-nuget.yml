@@ -180,7 +180,7 @@ jobs:
 
                   dotnet nuget push "$package_file" \
                       --api-key "$NUGET_API_KEY" \
-                      --source "https://api.nuget.org/v3/index.json"
+                      --source "https://int.nugettest.org/api/v2/package"
 
                   published_files+=("$package_file")
                   published_versions+=("$package_version")
@@ -284,7 +284,8 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
-              --generate-notes
+              --generate-notes \
+              --prerelease
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release:** ${release_name}" >> "$GITHUB_STEP_SUMMARY"
