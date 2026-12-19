@@ -14,6 +14,10 @@ jobs:
     name: Build, test, and publish NuGet packages
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: write
+      id-token: write
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -24,13 +28,13 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Build solution
-        run: dotnet build GitManager.sln --configuration Release
+        run: dotnet build GitManager.slnx --configuration Release
 
       - name: Run tests
-        run: dotnet test GitManager.sln --configuration Release --no-build --no-restore
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
 
       - name: Pack all NuGet packages
-        run: dotnet pack GitManager.sln --configuration Release --output ./nupkgs --no-build --no-restore
+        run: dotnet pack GitManager.slnx --configuration Release --output ./nupkgs --no-build --no-restore
 
       - name: Prepare NuGet version checker
         shell: bash
@@ -131,25 +135,23 @@ jobs:
 
           echo "NUGET_VERSION_CHECKER=$checker_dir/bin/Release/net10.0/NuGetVersionChecker.dll" >> "$GITHUB_ENV"
 
-      
+      - name: Authenticate with NuGet Trusted Publishing
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: Chris82111
+
       - name: Publish newer package versions sequentially
         id: publish
         shell: bash
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           set -euo pipefail
 
-          if [[ -z "${NUGET_API_KEY:-}" ]]; then
-              echo "The NUGET_API_KEY secret is not configured." >&2
-              exit 1
-          fi
-
           packages=(
-              "GitWrapper.Core"
-              "GitWrapper.Static.LinuxX64"
-              "GitWrapper.Static.WindowsX64"
-              "GitWrapper.Static.Any"
+              "Chris82111.GitManager.GitWrapper.Core"
+              "Chris82111.GitManager.GitWrapper.Static.LinuxX64"
+              "Chris82111.GitManager.GitWrapper.Static.WindowsX64"
+              "Chris82111.GitManager.GitWrapper.Static.Any"
           )
 
           published_files=()
@@ -176,16 +178,10 @@ jobs:
               decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
 
               if [[ "$decision" == "PUBLISH" ]]; then
-                  echo "Publishing ${package_id}: ${package_file}"
+                  echo "Publishing command (not executed):"
+                  echo "dotnet nuget push \"$package_file\" --source \"https://api.nuget.org/v3/index.json\""
 
-                  dotnet nuget push "$package_file" \
-                      --api-key "$NUGET_API_KEY" \
-                      --source "https://api.nuget.org/v3/index.json"
-
-                  published_files+=("$package_file")
-                  published_versions+=("$package_version")
-
-                  echo "| ${package_id} | ${package_version} | Published |" >> "$GITHUB_STEP_SUMMARY"
+                  echo "| ${package_id} | ${package_version} | Not published (test only) |" >> "$GITHUB_STEP_SUMMARY"
 
               elif [[ "$decision" == "SKIP" ]]; then
                   echo "Skipping ${package_id}: the same or a newer version is already on NuGet.org."
@@ -284,11 +280,11 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
-              --generate-notes
+              --generate-notes \
+              --prerelease
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release:** ${release_name}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Tag:** ${release_tag}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Highest version:** ${highest_version}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Packages attached:** ${#package_files[@]}" >> "$GITHUB_STEP_SUMMARY"
-
