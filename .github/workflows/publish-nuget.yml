@@ -10,8 +10,53 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
+
+      - name: Build solution
+        run: dotnet build GitManager.slnx --configuration Release --no-restore
+
+      - name: Run tests
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+
+      - name: Archive Release build outputs
+        if: matrix.os == 'ubuntu-latest'
+        run: find . -type d -path '*/bin/Release/net10.0' -print0 | tar --null -T - -czf release-build.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: release-build
+          path: release-build.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
-    name: Build, test, and publish NuGet packages
+    name: Reuse Linux build and publish NuGet packages
+    needs: test
     runs-on: ubuntu-latest
 
     permissions:
@@ -22,19 +67,25 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
-      - name: Build solution
-        run: dotnet build GitManager.slnx --configuration Release
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
 
-      - name: Run tests
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build
+
+      - name: Restore Linux Release build outputs
+        run: tar -xzf release-build.tar.gz
+
+      - name: Run tests using Linux build outputs
         run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
-
-      - name: Pack all NuGet packages
-        run: dotnet pack GitManager.slnx --configuration Release --output ./nupkgs --no-build --no-restore
 
       - name: Prepare NuGet version checker
         shell: bash
@@ -232,9 +283,9 @@ jobs:
               if [[ "$decision" == "PUBLISH" ]]; then
                   echo "Publishing ${package_id} ${package_version} to NuGet.org."
 
-                  dotnet nuget push "$package_file" \
-                      --api-key "$NUGET_API_KEY" \
-                      --source "https://api.nuget.org/v3/index.json"
+                  #dotnet nuget push "$package_file" \
+                  #    --api-key "$NUGET_API_KEY" \
+                  #    --source "https://api.nuget.org/v3/index.json"
 
                   # Use the same package file that was just published to NuGet.org.
                   cp "$package_file" "$release_file"
@@ -355,6 +406,7 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
+-             --prerelease \
               --generate-notes
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
