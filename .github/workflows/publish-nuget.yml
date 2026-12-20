@@ -335,14 +335,16 @@ jobs:
                     dotnet nuget push "$package_file" \
                       --api-key "$NUGET_API_KEY" \
                       --source "https://api.nuget.org/v3/index.json"
+                      
+                    result="Published; local package attached"
                   else
                     echo "Skipping publishing of ${package_id} ${package_version} because the PUBLISH_TO_NUGET variable is not set to 'true'"
+
+                    result="Published to NuGet skipped; local package attached"
                   fi
 
-                  # Use the same package file that was just published to NuGet.org.
+                  # Attach the locally generated package to the GitHub Release.
                   cp "$package_file" "$release_file"
-
-                  result="Published; local package attached"
 
               elif [[ "$decision" == "EXISTS" ]]; then
                   echo "${package_id} ${package_version} already exists on NuGet.org."
