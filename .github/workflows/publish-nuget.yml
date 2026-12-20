@@ -35,7 +35,7 @@ jobs:
           touch GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
  
           mkdir -p GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          touch GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1.2-64-bit.zip
+          touch GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1-64-bit.zip
 
       - name: Build NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
