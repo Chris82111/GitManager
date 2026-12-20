@@ -11,10 +11,26 @@ permissions:
 
 jobs:
   build:
+    environment: Switches
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: Check environment
+        run: echo "$PUBLISH_TO_NUGET"
+      
+      - name: Check environment 2
+        if: ${{ env.PUBLISH_TO_NUGET == 'true' }}
+        run: echo "$PUBLISH_TO_NUGET from 2"
+
+      - name: Check environment 3
+        if: ${{ env.PUBLISH_TO_NUGET != 'true' }}
+        run: echo "$PUBLISH_TO_NUGET from 3"
+        
+      - name: Exit
+        run: exit 1
+        
+        
       - name: Check out repository
         uses: actions/checkout@v4
         with:
@@ -144,11 +160,6 @@ jobs:
       - name: Restore Linux packaging inputs
         run: tar -xzf nuget-pack-inputs.tar.gz
         
-      - name: Run tests using Linux build outputs
-        run: |
-          echo "Tests skipped (temporarily)."
-          # dotnet test GitManager.slnx --configuration Release --no-build --no-restore
-
       - name: Prepare NuGet version checker
         shell: bash
         run: |
