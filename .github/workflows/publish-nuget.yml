@@ -109,6 +109,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     environment: Switches
+    env:
+      PUBLISH_TO_NUGET: ${{ vars.PUBLISH_TO_NUGET }}
 
     permissions:
       contents: write
