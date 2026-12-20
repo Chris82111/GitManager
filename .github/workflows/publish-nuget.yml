@@ -40,8 +40,6 @@ jobs:
 
           ls -l GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
           ls -l GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          
-          find . -name "GitLinux.tar.gz" -o -name "MinGit-2.56.1-64-bit.zip"
 
       - name: Build NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
@@ -285,7 +283,8 @@ jobs:
               "Chris82111.GitManager.GitWrapper.Static.WindowsX64"
               "Chris82111.GitManager.GitWrapper.Static.Any"
           )
-
+          
+          package_directory="./artifacts/packages"
           release_directory="./release-nupkgs"
           mkdir -p "$release_directory"
 
@@ -332,7 +331,7 @@ jobs:
 
           for package_id in "${packages[@]}"; do
               mapfile -t package_files < <(
-                  find ./nupkgs -maxdepth 1 -type f -iname "${package_id}.*.nupkg" -print | sort
+                  find "$package_directory" -maxdepth 1 -type f -iname "${package_id}.*.nupkg" -print | sort
               )
 
               if [[ ${#package_files[@]} -ne 1 ]]; then
