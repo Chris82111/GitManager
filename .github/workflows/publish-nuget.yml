@@ -406,7 +406,7 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
--             --prerelease \
+              --prerelease \
               --generate-notes
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
