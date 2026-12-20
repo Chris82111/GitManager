@@ -144,9 +144,6 @@ jobs:
       - name: Restore Linux packaging inputs
         run: tar -xzf nuget-pack-inputs.tar.gz
         
-      - name: Build NuGet packages
-        run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
-        
       - name: Run tests using Linux build outputs
         run: |
           echo "Tests skipped (temporarily)."
