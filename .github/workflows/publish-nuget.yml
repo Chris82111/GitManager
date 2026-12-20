@@ -27,19 +27,20 @@ jobs:
           cache-dependency-path: '**/*.csproj'
 
       - name: Build complete solution
-        run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
+        run: dotnet build GitManager.slnx --configuration Release
+        # run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
 
-      - name: Create dummy Git archives
-        working-directory: .
-        run: |
-          mkdir -p GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
-          touch GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
-
-          mkdir -p GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          touch GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1-64-bit.zip
-
-          ls -l GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
-          ls -l GitWrapper.Static.WindowsX64/runtimes/win-x64/native
+      # - name: Create dummy Git archives
+      #   working-directory: .
+      #   run: |
+      #     mkdir -p GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
+      #     touch GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
+      # 
+      #     mkdir -p GitWrapper.Static.WindowsX64/runtimes/win-x64/native
+      #     touch GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1-64-bit.zip
+      # 
+      #     ls -l GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
+      #     ls -l GitWrapper.Static.WindowsX64/runtimes/win-x64/native
 
       - name: Build NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
@@ -100,9 +101,12 @@ jobs:
         run: tar -xzf release-build.tar.gz
 
       - name: Run tests using Linux build outputs
-        run: |
-          echo "Tests skipped (temporarily)."
-          # dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+
+      #- name: Run tests using Linux build outputs
+      #  run: |
+      #    echo "Tests skipped (temporarily)."
+      #    # dotnet test GitManager.slnx --configuration Release --no-build --no-restore
 
   publish:
     name: Reuse Linux build and publish NuGet packages
@@ -340,12 +344,6 @@ jobs:
               release_file="${release_directory}/${package_id}.${package_version}.nupkg"
 
               decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
-
-              if [[ "${PUBLISH_TO_NUGET:-false}" == "true" ]]; then
-                echo "-->Publishing ${package_id} ${package_version} to NuGet.org."
-              else
-                echo "-->Skipping publishing of ${package_id} ${package_version} because the PUBLISH_TO_NUGET variable is not set to 'true'"
-              fi
 
               if [[ "$decision" == "PUBLISH" ]]; then
 
