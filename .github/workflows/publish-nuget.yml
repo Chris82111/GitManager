@@ -28,21 +28,11 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Build solution
-        run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
+        run: dotnet build GitManager.slnx --configuration Release
 
       - name: Run tests
-        run: |
-          echo "Tests skipped (temporarily)."
-          # dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
 
-      - name: Create dummy Git archives
-        run: |
-          mkdir -p GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
-          touch GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
-
-          mkdir -p GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native
-          touch GitManager/GitWrapper.Static.WindowsX64/runtimes/win-x64/native/MinGit-2.56.1.2-64-bit.zip
-      
       - name: Pack all NuGet packages
         run: dotnet pack GitManager.slnx --configuration Release --output ./nupkgs --no-build --no-restore
 
@@ -242,9 +232,9 @@ jobs:
               if [[ "$decision" == "PUBLISH" ]]; then
                   echo "Publishing ${package_id} ${package_version} to NuGet.org."
 
-                  #dotnet nuget push "$package_file" \
-                  #    --api-key "$NUGET_API_KEY" \
-                  #    --source "https://api.nuget.org/v3/index.json"
+                  dotnet nuget push "$package_file" \
+                      --api-key "$NUGET_API_KEY" \
+                      --source "https://api.nuget.org/v3/index.json"
 
                   # Use the same package file that was just published to NuGet.org.
                   cp "$package_file" "$release_file"
@@ -365,8 +355,7 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
-              --generate-notes \
-              --prerelease
+              --generate-notes
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release:** ${release_name}" >> "$GITHUB_STEP_SUMMARY"
