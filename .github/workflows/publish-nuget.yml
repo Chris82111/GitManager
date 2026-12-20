@@ -339,32 +339,22 @@ jobs:
 
               decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
 
-              if [ "${PUBLISH_TO_NUGET:-false}" = "true" ]; then
-                echo "Publishing ${package_id} ${package_version} to NuGet.org."
-                echo "$PUBLISH_TO_NUGET"
-                echo "--> true"
-                
-                #dotnet nuget push "$package_file" \
-                #    --api-key "$NUGET_API_KEY" \
-                #    --source "https://api.nuget.org/v3/index.json"
+              if [[ "${PUBLISH_TO_NUGET:-false}" == "true" ]]; then
+                echo "-->Publishing ${package_id} ${package_version} to NuGet.org."
               else
-                echo "Skip publishing ${package_id} ${package_version} because variable PUBLISH_TO_NUGET is not set to 'true'"
-                echo "--> false/default"
+                echo "-->Skipping publishing of ${package_id} ${package_version} because the PUBLISH_TO_NUGET variable is not set to 'true'"
               fi
 
               if [[ "$decision" == "PUBLISH" ]]; then
 
-                  if [ "${PUBLISH_TO_NUGET:-false}" = "true" ]; then
+                  if [[ "${PUBLISH_TO_NUGET:-false}" == "true" ]]; then
                     echo "Publishing ${package_id} ${package_version} to NuGet.org."
-                    echo "$PUBLISH_TO_NUGET"
-                    echo "--> true"
                     
                     #dotnet nuget push "$package_file" \
-                    #    --api-key "$NUGET_API_KEY" \
-                    #    --source "https://api.nuget.org/v3/index.json"
+                    #  --api-key "$NUGET_API_KEY" \
+                    #  --source "https://api.nuget.org/v3/index.json"
                   else
-                    echo "Skip publishing ${package_id} ${package_version} because variable PUBLISH_TO_NUGET is not set to 'true'"
-                    echo "--> false/default"
+                    echo "Skipping publishing of ${package_id} ${package_version} because the PUBLISH_TO_NUGET variable is not set to 'true'"
                   fi
 
                   # Use the same package file that was just published to NuGet.org.
