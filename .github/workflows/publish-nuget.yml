@@ -47,6 +47,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Build NuGet packages
+        run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
+        
       - name: Archive NuGet pack inputs
         run: tar -czf "$RUNNER_TEMP/nuget-pack-inputs.tar.gz" --exclude='./.git' --exclude='./update.patch' --exclude='./release-build.tar.gz' -C "$GITHUB_WORKSPACE" .
 
@@ -128,7 +131,15 @@ jobs:
 
       - name: Restore Linux Release build outputs
         run: tar -xzf release-build.tar.gz
+        
+      - name: Download Linux package build
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-pack-inputs
 
+      - name: Restore Linux packaging inputs
+        run: tar -xzf nuget-pack-inputs.tar.gz
+        
       - name: Run tests using Linux build outputs
         run: |
           echo "Tests skipped (temporarily)."
