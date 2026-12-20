@@ -330,17 +330,17 @@ jobs:
               if [[ "$decision" == "PUBLISH" ]]; then
 
                   if [[ "${PUBLISH_TO_NUGET:-false}" == "true" ]]; then
-                    echo "Publishing ${package_id} ${package_version} to NuGet.org."
-                    
-                    dotnet nuget push "$package_file" \
-                      --api-key "$NUGET_API_KEY" \
-                      --source "https://api.nuget.org/v3/index.json"
-                      
-                    result="Published; local package attached"
-                  else
-                    echo "Skipping publishing of ${package_id} ${package_version} because the PUBLISH_TO_NUGET variable is not set to 'true'"
+                      echo "Publishing ${package_id} ${package_version} to NuGet.org."
 
-                    result="Published to NuGet skipped; local package attached"
+                      dotnet nuget push "$package_file" \
+                          --api-key "$NUGET_API_KEY" \
+                          --source "https://api.nuget.org/v3/index.json"
+
+                      result="Published; local package attached"
+                  else
+                      echo "Skipping publishing of ${package_id} ${package_version} because PUBLISH_TO_NUGET is not set to 'true'."
+
+                      result="Publishing skipped; local package attached"
                   fi
 
                   # Attach the locally generated package to the GitHub Release.
