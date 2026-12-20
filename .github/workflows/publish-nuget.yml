@@ -10,9 +10,93 @@ permissions:
   contents: write
 
 jobs:
-  publish:
-    name: Build, test, and publish NuGet packages
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build complete solution
+        run: dotnet build GitManager.slnx --configuration Release
+
+      - name: Build NuGet packages
+        run: dotnet pack GitManager.slnx --configuration Release --no-build --no-restore --output artifacts/packages
+          
+      - name: Archive Release build outputs
+        run: find . -type d -path '*/bin/Release/net10.0' -print0 | tar --null -T - -czf release-build.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-build
+          path: release-build.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+        
+      - name: Archive NuGet pack inputs
+        run: tar -czf "$RUNNER_TEMP/nuget-pack-inputs.tar.gz" --exclude='./.git' --exclude='./update.patch' --exclude='./release-build.tar.gz' -C "$GITHUB_WORKSPACE" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-pack-inputs
+          path: ${{ runner.temp }}/nuget-pack-inputs.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          
+  test:
+    needs:
+      - build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
+
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build
+
+      - name: Restore Linux Release build outputs
+        run: tar -xzf release-build.tar.gz
+
+      - name: Run tests using Linux build outputs
+        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+
+  publish:
+    name: Reuse Linux build and publish NuGet packages
+    needs: test
+    runs-on: ubuntu-latest
+    environment: Switches
+    env:
+      PUBLISH_TO_NUGET: ${{ vars.PUBLISH_TO_NUGET }}
 
     permissions:
       contents: write
@@ -21,21 +105,34 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
-      - name: Build solution
-        run: dotnet build GitManager.slnx --configuration Release
+      - name: Restore solution dependencies
+        run: dotnet restore GitManager.slnx
 
-      - name: Run tests
-        run: dotnet test GitManager.slnx --configuration Release --no-build --no-restore
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build
 
-      - name: Pack all NuGet packages
-        run: dotnet pack GitManager.slnx --configuration Release --output ./nupkgs --no-build --no-restore
+      - name: Restore Linux Release build outputs
+        run: tar -xzf release-build.tar.gz
+        
+      - name: Download Linux package build
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-pack-inputs
 
+      - name: Restore Linux packaging inputs
+        run: tar -xzf nuget-pack-inputs.tar.gz
+        
       - name: Prepare NuGet version checker
         shell: bash
         run: |
@@ -105,12 +202,20 @@ jobs:
 
           JsonElement versionsElement = json.RootElement.GetProperty("versions");
           NuGetVersion? highestPublishedVersion = null;
+          bool exactVersionExists = false;
 
           foreach (JsonElement versionElement in versionsElement.EnumerateArray())
           {
-              if (!NuGetVersion.TryParse(versionElement.GetString(), out NuGetVersion? version))
+              string? versionText = versionElement.GetString();
+
+              if (!NuGetVersion.TryParse(versionText, out NuGetVersion? version))
               {
                   continue;
+              }
+
+              if (VersionComparer.VersionRelease.Equals(packageVersion, version))
+              {
+                  exactVersionExists = true;
               }
 
               if (highestPublishedVersion is null
@@ -120,14 +225,18 @@ jobs:
               }
           }
 
-          if (highestPublishedVersion is null
+          if (exactVersionExists)
+          {
+              Console.WriteLine("EXISTS");
+          }
+          else if (highestPublishedVersion is null
               || VersionComparer.VersionRelease.Compare(packageVersion, highestPublishedVersion) > 0)
           {
               Console.WriteLine("PUBLISH");
           }
           else
           {
-              Console.WriteLine("SKIP");
+              Console.WriteLine("MISSING_OLDER");
           }
           EOF_CSHARP
 
@@ -141,9 +250,11 @@ jobs:
         with:
           user: Chris82111
 
-      - name: Publish newer package versions sequentially
-        id: publish
+      - name: Publish or retrieve all NuGet packages
+        id: packages
         shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           set -euo pipefail
 
@@ -153,9 +264,47 @@ jobs:
               "Chris82111.GitManager.GitWrapper.Static.WindowsX64"
               "Chris82111.GitManager.GitWrapper.Static.Any"
           )
+          
+          package_directory="./artifacts/packages"
+          release_directory="./release-nupkgs"
+          mkdir -p "$release_directory"
 
-          published_files=()
-          published_versions=()
+          release_files=()
+          release_versions=()
+
+          download_package() {
+              local package_id="$1"
+              local package_version="$2"
+              local destination="$3"
+              local package_id_lower="${package_id,,}"
+              local package_version_lower="${package_version,,}"
+              local package_url="https://api.nuget.org/v3-flatcontainer/${package_id_lower}/${package_version_lower}/${package_id_lower}.${package_version_lower}.nupkg"
+              local temporary_file="${destination}.tmp"
+
+              echo "Downloading ${package_id} ${package_version} from NuGet.org."
+
+              for attempt in $(seq 1 36); do
+                  if curl --fail --silent --show-error --location \
+                      "$package_url" \
+                      --output "$temporary_file"; then
+                      if unzip -tqq "$temporary_file"; then
+                          mv "$temporary_file" "$destination"
+                          return 0
+                      fi
+
+                      echo "Downloaded package is not a valid NuGet archive; retrying."
+                      rm -f "$temporary_file"
+                  fi
+
+                  if [[ "$attempt" -lt 36 ]]; then
+                      echo "Package is not available yet (attempt ${attempt}/36). Waiting 10 seconds."
+                      sleep 10
+                  fi
+              done
+
+              echo "Could not download ${package_id} ${package_version} from NuGet.org." >&2
+              return 1
+          }
 
           echo "## NuGet publishing results" >> "$GITHUB_STEP_SUMMARY"
           echo "| Package | Version | Result |" >> "$GITHUB_STEP_SUMMARY"
@@ -163,7 +312,7 @@ jobs:
 
           for package_id in "${packages[@]}"; do
               mapfile -t package_files < <(
-                  find ./nupkgs -maxdepth 1 -type f -iname "${package_id}.*.nupkg" -print | sort
+                  find "$package_directory" -maxdepth 1 -type f -iname "${package_id}.*.nupkg" -print | sort
               )
 
               if [[ ${#package_files[@]} -ne 1 ]]; then
@@ -174,55 +323,85 @@ jobs:
               package_file="${package_files[0]}"
               package_name="$(basename "$package_file" .nupkg)"
               package_version="${package_name#"$package_id."}"
+              release_file="${release_directory}/${package_id}.${package_version}.nupkg"
 
               decision="$(dotnet "$NUGET_VERSION_CHECKER" "$package_file")"
 
               if [[ "$decision" == "PUBLISH" ]]; then
-                  echo "Publishing command (not executed):"
-                  echo "dotnet nuget push \"$package_file\" --source \"https://api.nuget.org/v3/index.json\""
 
-                  echo "| ${package_id} | ${package_version} | Not published (test only) |" >> "$GITHUB_STEP_SUMMARY"
+                  if [[ "${PUBLISH_TO_NUGET:-false}" == "true" ]]; then
+                      echo "Publishing ${package_id} ${package_version} to NuGet.org."
 
-              elif [[ "$decision" == "SKIP" ]]; then
-                  echo "Skipping ${package_id}: the same or a newer version is already on NuGet.org."
+                      dotnet nuget push "$package_file" \
+                          --api-key "$NUGET_API_KEY" \
+                          --source "https://api.nuget.org/v3/index.json"
 
-                  echo "| ${package_id} | ${package_version} | Skipped (same or newer version exists) |" >> "$GITHUB_STEP_SUMMARY"
+                      result="Published; local package attached"
+                  else
+                      echo "Skipping publishing of ${package_id} ${package_version} because PUBLISH_TO_NUGET is not set to 'true'."
+
+                      result="Publishing skipped; local package attached"
+                  fi
+
+                  # Attach the locally generated package to the GitHub Release.
+                  cp "$package_file" "$release_file"
+
+              elif [[ "$decision" == "EXISTS" ]]; then
+                  echo "${package_id} ${package_version} already exists on NuGet.org."
+
+                  # Use the exact package already published on NuGet.org.
+                  download_package "$package_id" "$package_version" "$release_file"
+
+                  result="Already published; downloaded from NuGet.org"
+
+              elif [[ "$decision" == "MISSING_OLDER" ]]; then
+                  echo "The local version ${package_version} of ${package_id} is older than the latest NuGet version, but that exact version does not exist on NuGet.org." >&2
+                  echo "Cannot create a release containing the requested package version." >&2
+                  exit 1
 
               else
                   echo "Unexpected version-check result for ${package_id}: ${decision}" >&2
                   exit 1
               fi
+
+              release_files+=("$release_file")
+              release_versions+=("$package_version")
+
+              echo "| ${package_id} | ${package_version} | ${result} |" >> "$GITHUB_STEP_SUMMARY"
           done
 
-          published_files_json="$(
-              printf '%s\n' "${published_files[@]}" |
+          release_files_json="$(
+              printf '%s\n' "${release_files[@]}" |
                   jq -Rsc 'split("\n") | map(select(length > 0))'
           )"
 
-          published_versions_json="$(
-              printf '%s\n' "${published_versions[@]}" |
+          release_versions_json="$(
+              printf '%s\n' "${release_versions[@]}" |
                   jq -Rsc 'split("\n") | map(select(length > 0))'
           )"
 
-          echo "published_files=${published_files_json}" >> "$GITHUB_OUTPUT"
-          echo "published_versions=${published_versions_json}" >> "$GITHUB_OUTPUT"
+          echo "release_files=${release_files_json}" >> "$GITHUB_OUTPUT"
+          echo "release_versions=${release_versions_json}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        if: steps.publish.outputs.published_files != '[]'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISHED_FILES: ${{ steps.publish.outputs.published_files }}
-          PUBLISHED_VERSIONS: ${{ steps.publish.outputs.published_versions }}
+          RELEASE_FILES: ${{ steps.packages.outputs.release_files }}
+          RELEASE_VERSIONS: ${{ steps.packages.outputs.release_versions }}
         run: |
           set -euo pipefail
 
-          mapfile -t package_files < <(jq -r '.[]' <<< "$PUBLISHED_FILES")
-          mapfile -t package_versions < <(jq -r '.[]' <<< "$PUBLISHED_VERSIONS")
+          mapfile -t package_files < <(jq -r '.[]' <<< "$RELEASE_FILES")
+          mapfile -t package_versions < <(jq -r '.[]' <<< "$RELEASE_VERSIONS")
+
+          if [[ ${#package_files[@]} -ne 4 || ${#package_versions[@]} -ne 4 ]]; then
+              echo "Expected exactly four NuGet packages for the GitHub Release." >&2
+              exit 1
+          fi
 
           # Create a temporary NuGet version comparison project.
           version_project="$RUNNER_TEMP/NuGetVersionComparer"
-
           mkdir -p "$version_project"
 
           cat > "$version_project/NuGetVersionComparer.csproj" <<'EOF'
@@ -253,16 +432,17 @@ jobs:
           {
               NuGetVersion version = NuGetVersion.Parse(value);
 
-              if (version.CompareTo(highestVersion) > 0)
+              if (VersionComparer.VersionRelease.Compare(version, highestVersion) > 0)
               {
                   highestVersion = version;
               }
           }
 
-          Console.WriteLine(highestVersion.ToNormalizedString());
+          Console.WriteLine(
+              $"{highestVersion.Version.Major}.{highestVersion.Version.Minor}.{highestVersion.Version.Build}");
           EOF
 
-          # Determine the highest published NuGet version.
+          # Determine the highest Major.Minor.Patch among all release packages.
           highest_version="$(
               dotnet run \
                   --project "$version_project/NuGetVersionComparer.csproj" \
@@ -270,7 +450,7 @@ jobs:
                   -- "${package_versions[@]}"
           )"
 
-          release_tag="v${highest_version}"
+          release_tag="v${highest_version}.${GITHUB_RUN_NUMBER}"
           release_name="Automatic Git updates $(date -u '+%B %-d, %Y')"
 
           echo "Creating GitHub Release:"
@@ -280,11 +460,11 @@ jobs:
           gh release create "$release_tag" \
               "${package_files[@]}" \
               --title "$release_name" \
-              --generate-notes \
-              --prerelease
+              --generate-notes
 
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release:** ${release_name}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Tag:** ${release_tag}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Highest version:** ${highest_version}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Highest package version:** ${highest_version}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Workflow run number:** ${GITHUB_RUN_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Packages attached:** ${#package_files[@]}" >> "$GITHUB_STEP_SUMMARY"
