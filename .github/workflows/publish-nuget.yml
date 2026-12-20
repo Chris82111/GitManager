@@ -30,6 +30,7 @@ jobs:
         run: dotnet build GitManager.slnx --configuration Release -p:EnableStaticGitUseLinux=false -p:EnableStaticGitUseWindows=false
 
       - name: Create dummy Git archives
+        working-directory: '.'
         run: |
           mkdir -p GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native
           touch GitManager/GitWrapper.Static.LinuxX64/runtimes/linux-x64/native/GitLinux.tar.gz
