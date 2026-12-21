@@ -8,6 +8,7 @@
     "Forgejo",
     "GIT_CONFIG_NOSYSTEM",
     "Gitea",
+    "githubtokenenvname",
     "HMACSHA",
     "Hostnames",
     "libc",

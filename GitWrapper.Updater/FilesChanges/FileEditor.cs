@@ -24,7 +24,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
         private readonly int _indexUrl;
         private readonly int _indexHash;
         private readonly string _newUrl;
-        private readonly HttpClient _httpClinet;
+        private readonly HttpClient _httpClient;
 
         public static int Index(string[] lines, Regex filter)
         {
@@ -57,7 +57,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
             string repositoryUrl,
             string? token = null)
         {
-            _httpClinet = httpClient;
+            _httpClient = httpClient;
             Name = name;
             _fileUpdater = fileUpdater;
             _indexUrl = Index(_fileUpdater.Lines, lineFilterUrl);
@@ -84,7 +84,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
 
             Version = new ListVersion(Path.GetFileName(LineUrl[1]), versionFilter);
 
-            var repository = GitRepositoryFactory.Create(_httpClinet, repositoryUrl, GitHostingType.Auto, token);
+            var repository = GitRepositoryFactory.Create(_httpClient, repositoryUrl, GitHostingType.Auto, token);
             var release = repository.GetLatestReleaseAsync().GetAwaiter().GetResult();
 
             if (null != release)
