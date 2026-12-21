@@ -1,8 +1,10 @@
 ﻿using Chris82111.GitManager.GitHosting;
+using Chris82111.GitManager.GitHosting.Providers.GitHub;
 using Chris82111.GitManager.GitHosting.Repositories;
 using Chris82111.GitManager.GitHosting.Versioning;
 using Chris82111.GitManager.GitWrapper.Updater.DotNetUpdates;
 using Chris82111.GitManager.GitWrapper.Updater.FilesChanges;
+using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 
 namespace Chris82111.GitManager.GitWrapper.Updater
@@ -14,6 +16,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
             "Help",
             "Check",
             "Update",
+            "GitHubTokenEnvName"
         ];
 
         private static readonly string[] _commandsLower = _commands.ToList().Select(s => s.ToLower()).ToArray();
@@ -34,6 +37,10 @@ namespace Chris82111.GitManager.GitWrapper.Updater
 
         }))(_commands);
 
+        private static HttpClient _httpClient = null!;
+
+        private static string? _token = null;
+
         /// <summary>
         /// 
         /// </summary>
@@ -48,6 +55,9 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
+            //#warning Used for debugging
+            //args = ["c", "g", "GITHUB_TOKEN"];
+
             int result = -1;
 
             if (0 == args.Length)
@@ -56,27 +66,57 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                 return -1;
             }
 
-            if (1 < args.Length)
+            if (3 < args.Length)
             {
                 Console.WriteLine($"Use one of {_commandConcat}");
                 return -1;
             }
 
-            var command = GetCommands(args[0]);
-
-            if (0 == command.Length)
+            string selectedCommand = string.Empty;
+            string envVarName = string.Empty;
+            for(int i = 0; i < args.Length; i++)
             {
-                Console.WriteLine("Unknown command");
-                return -1;
+                var command = GetCommands(args[i]);
+
+                if (0 == command.Length)
+                {
+                    Console.WriteLine("Unknown command");
+                    return -1;
+                }
+
+                if (1 < command.Length)
+                {
+                    Console.WriteLine("ambiguous command");
+                    return -1;
+                }
+
+                if (new[] { "help", "check", "update" }.Contains(command[0]))
+                {
+                    selectedCommand = command[0];
+                }
+
+                if ("githubtokenenvname" == command[0])
+                {
+                    i++;
+                    if (i >= args.Length)
+                    {
+                        Console.WriteLine("Missing name of GitHub Token Environment name.");
+                        return -1;
+                    }
+                    envVarName = args[i];
+                }
             }
 
-            if (1 < command.Length)
+            _httpClient = GitRepository.GetStandardHttpClient();
+
+            _token = GitRepository.GetEnvironmentVariable(envVarName);
+
+            if (string.IsNullOrWhiteSpace(_token))
             {
-                Console.WriteLine("ambiguous command");
-                return -1;
+                Console.WriteLine($"No authorization is used.");
             }
-                        
-            switch (command[0])
+
+            switch (selectedCommand)
             {
                 case "help":
                     Console.WriteLine($"Use one of {_commandConcat}");
@@ -231,38 +271,46 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         var dependencies = new List<FileEditor>(5);
 
                         dependencies.Add(new FileEditor(
+                            _httpClient,
                             "zlib",
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*zlibUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*zlibSha256\s*=\s*""([^""]*)""\s*"),
                             versionFilter: new Regex(@".*zlib-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
-                            repositoryUrl: @"https://github.com/madler/zlib"));
+                            repositoryUrl: @"https://github.com/madler/zlib",
+                            _token));
 
                         dependencies.Add(new FileEditor(
+                            _httpClient,
                             "openSsl",
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*openSslUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*openSslSha256\s*=\s*""([^""]*)""\s*"),
                             versionFilter: new Regex(@".*openssl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
-                            repositoryUrl: @"https://github.com/openssl/openssl"));
+                            repositoryUrl: @"https://github.com/openssl/openssl",
+                            _token));
 
                         dependencies.Add(new FileEditor(
+                            _httpClient,
                             "libpsl",
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libpslUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libpslSha256\s*=\s*""([^""]*)""\s*"),
                             versionFilter: new Regex(@".*libpsl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
-                            repositoryUrl: @"https://github.com/rockdaboot/libpsl"));
+                            repositoryUrl: @"https://github.com/rockdaboot/libpsl",
+                            _token));
 
                         dependencies.Add(new FileEditor(
+                            _httpClient,
                             "libcurl",
                             file,
                             lineFilterUrl: new Regex(@"\s*(?i:ENV)\s*libcurlUrl\s*=\s*""([^""]*)""\s*"),
                             lineFilterHash: new Regex(@"\s*(?i:ENV)\s*libcurlSha256\s*=\s*""([^""]*)""\s*"),
                             versionFilter: new Regex(@".*curl-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$"),
-                            repositoryUrl: @"https://github.com/curl/curl"));
+                            repositoryUrl: @"https://github.com/curl/curl",
+                            _token));
 
-              
+
                         var gitLineFilterUrl = new Regex(@"\s*(?i:ENV)\s*gitUrl\s*=\s*""([^""]*)""\s*");
                         var gitLineFilterHash = new Regex(@"\s*(?i:ENV)\s*gitSign\s*=\s*""([^""]*)""\s*");
                         var gitVersionFilter = new Regex(@"^.*git-(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\.tar\.gz$");
@@ -274,7 +322,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         string[] gitLineHash = new string[3];
 
                         var gitSource = new GitSourceRepositoryInfo(
-                            GitRepository.GetStandardHttpClient(),
+                            _httpClient,
                             loadVersionLogic: async (source) =>
                             {
                                 indexGitArchive = FileEditor.Index(file.Lines, gitLineFilterUrl);

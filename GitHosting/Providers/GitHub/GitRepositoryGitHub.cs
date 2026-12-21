@@ -40,18 +40,20 @@ public class GitRepositoryGitHub : GitRepository
     /// <inheritdoc />
     public override Uri RepoTags { get; protected set; }
 
-
     /// <summary>
     ///         Initializes a new instance of the <see cref="GitRepositoryGitHub"/> class
     /// <br/>   using the specified HTTP client and repository URI.
     /// </summary>
     /// <param name="httpClient">The HTTP client used for API requests.</param>
     /// <param name="uri">The repository URI, which must contain a namespace and repository name.</param>
+    /// <param name="token">The optional GitHub personal access token used for authentication.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> or <paramref name="uri"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when the URI does not contain exactly a namespace and repository name.</exception>
-    public GitRepositoryGitHub(HttpClient httpClient, Uri uri)
+    public GitRepositoryGitHub(HttpClient httpClient, Uri uri, string? token = null)
         : base(httpClient)
     {
+        _token = token;
+
         if (null == httpClient)
         {
             throw new ArgumentNullException(
@@ -109,6 +111,12 @@ public class GitRepositoryGitHub : GitRepository
         request.Headers.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
 
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
         using var response = await _httpClient.SendAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
@@ -130,16 +138,27 @@ public class GitRepositoryGitHub : GitRepository
                 "X-RateLimit-Reset",
                 out IEnumerable<string>? reset);
 
-            DateTimeOffset resetTime = DateTimeOffset.FromUnixTimeSeconds(1797344560);
+            response.Headers.TryGetValues(
+                "Retry-After",
+                out IEnumerable<string>? retryAfter);
 
-            TimeSpan waitTime = resetTime - DateTimeOffset.UtcNow;
+            DateTimeOffset? resetTime = null;
+            TimeSpan? waitTime = null;
+
+            if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
+            {
+                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
+                waitTime = resetTime - DateTimeOffset.UtcNow;
+            }
 
             throw new Exception(
-                $"\nGitHub Timeout"+
-                $"\n  limit : {limit?.FirstOrDefault() ?? "x"}" +
+                $"\nGitHub API request failed: {response.StatusCode}" +
+                $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
                 $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
-                $"\n  reset time : {resetTime} UTC" +
-                $"\n  wait : {waitTime}.\n");
+                $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
+                $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
+                $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
+                $"\n  response  : {await response.Content.ReadAsStringAsync()}");
         }
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -202,6 +221,12 @@ public class GitRepositoryGitHub : GitRepository
 
         request.Headers.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
 
         using var response = await _httpClient.SendAsync(
             request,
@@ -279,6 +304,100 @@ public class GitRepositoryGitHub : GitRepository
         var list = await GetTagsAsync(RepoTags);
 
         return LatestTagFilter(list);
+    }
+
+    /// <inheritdoc />
+    protected override async Task DownloadLogicAsync(
+        string url,
+        DirectoryInfo? directory,
+        FileInfo? file,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+
+        using var request = new HttpRequestMessage(
+           HttpMethod.Get,
+           url);
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        response.EnsureSuccessStatusCode();
+
+        if (file == null)
+        {
+            string? fileName =
+                response.Content.Headers.ContentDisposition?.FileNameStar
+                ?? response.Content.Headers.ContentDisposition?.FileName;
+
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = Path.GetFileName(
+                    response.RequestMessage?.RequestUri?.LocalPath ?? url);
+            }
+
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = Path.GetFileName(new Uri(url).LocalPath);
+            }
+
+            fileName = Path.GetFileName(fileName.Trim('"'));
+
+            file = new FileInfo(Path.Combine(
+                directory!.FullName,
+                fileName));
+        }
+
+        file.Directory?.Create();
+
+        string temporaryFile = file.FullName
+            + "."
+            + Path.GetRandomFileName()
+            + ".tmp";
+
+        try
+        {
+            await using Stream source = await response.Content.ReadAsStreamAsync(
+                cancellationToken).ConfigureAwait(false);
+
+            await using (FileStream destination = new(
+                temporaryFile,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                FileOptions.Asynchronous))
+            {
+                await source.CopyToAsync(
+                    destination,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            File.Move(
+                temporaryFile,
+                file.FullName,
+                true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryFile))
+            {
+                File.Delete(temporaryFile);
+            }
+        }
     }
 
     #region Private Methods

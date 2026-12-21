@@ -6,7 +6,8 @@
     <Version>1.0.0</Version>
     <PackageTags>git;git-hosting;git-provider;github;repository;source-control;version-control;git-server</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-      
+    <UseNuGetPackages>false</UseNuGetPackages>
+    
     <Description>
         Provides universal Git repository identification, hosting provider detection,
         and integration with Git hosting services such as GitHub.

@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- check
+          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- Check GitHubTokenEnvName GITHUB_TOKEN
           result=$?
           set -e
 
@@ -54,6 +54,8 @@ jobs:
               exit "$result"
               ;;
           esac
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create update branch
         id: branch
@@ -70,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- update
+          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- Update GitHubTokenEnvName GITHUB_TOKEN
           result=$?
           set -e
 
@@ -94,6 +96,8 @@ jobs:
             exit 1
           fi
           git diff --binary HEAD --output=update.patch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload update patch
         if: steps.update.outputs.has_update == 'true'

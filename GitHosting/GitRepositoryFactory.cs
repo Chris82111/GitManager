@@ -13,11 +13,12 @@ namespace Chris82111.GitManager.GitHosting
         /// <param name="httpClient">The HTTP client used to communicate with the Git hosting provider.</param>
         /// <param name="url">The repository URL, with or without the HTTPS scheme.</param>
         /// <param name="gitHostingType">The Git hosting provider type. If <see cref="GitHostingType.Auto"/> is specified, the provider is detected automatically from the URL.</param>
+        /// <param name="token">Optional personal access token used for authentication.</param>
         /// <returns>An <see cref="IGitRepository"/> instance for the specified repository.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> is <see langword="null"/>.</exception>
         /// <exception cref="ArgumentException">Thrown when <paramref name="url"/> is null, empty, whitespace, or an invalid URL.</exception>
         /// <exception cref="NotSupportedException">Thrown when the specified or detected Git hosting provider is not supported.</exception>
-        public static IGitRepository Create(HttpClient httpClient, string url, GitHostingType gitHostingType = GitHostingType.Auto)
+        public static IGitRepository Create(HttpClient httpClient, string url, GitHostingType gitHostingType = GitHostingType.Auto, string? token = null)
         {
             if (null == httpClient)
             {
@@ -48,7 +49,7 @@ namespace Chris82111.GitManager.GitHosting
 
                         if (firstLabel == "github")
                         {
-                            return new GitRepositoryGitHub(httpClient, uri);
+                            return new GitRepositoryGitHub(httpClient, uri, token);
                         }
 
                         if (host == "codeberg.org")
