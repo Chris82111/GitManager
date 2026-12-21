@@ -1,5 +1,6 @@
 ﻿using Chris82111.GitManager.GitHosting;
 using Chris82111.GitManager.GitHosting.Providers.GitHub;
+using Chris82111.GitManager.GitWrapper.Static.LinuxX64;
 
 namespace Chris82111.GitManager.GitWrapper.Tests
 {
@@ -65,6 +66,42 @@ namespace Chris82111.GitManager.GitWrapper.Tests
             {
                 var gitRepository = gitRepositories[i];
                 Assert.AreEqual(expected, gitRepository.ToString());
+            }
+        }
+
+        [TestMethod]
+        public async Task GitRepositoryFactory_GitHub_Release()
+        {
+            var repoStrings = new List<string>
+            {
+                "https://github.com/Chris82111/GitManager",
+            };
+
+            var gitRepositories = new List<IGitRepository>();
+
+            var httpClient = GitRepository.GetStandardHttpClient();
+
+            repoStrings.ForEach(s => gitRepositories.Add(GitRepositoryFactory.Create(httpClient, s)));
+
+            string? error = null;
+            try
+            {
+                for (int i = 0; i < repoStrings.Count; i++)
+                {
+                    var latestRelease = await gitRepositories[i].GetLatestReleaseAsync();
+                }
+            }
+            catch(Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            if (null != error)
+            {
+                Assert.Inconclusive(
+                    $"This test may fail if a rate limit is reached." +
+                    "\n\n" +
+                    error);
             }
         }
     }

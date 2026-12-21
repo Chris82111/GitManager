@@ -130,16 +130,27 @@ public class GitRepositoryGitHub : GitRepository
                 "X-RateLimit-Reset",
                 out IEnumerable<string>? reset);
 
-            DateTimeOffset resetTime = DateTimeOffset.FromUnixTimeSeconds(1797344560);
+            response.Headers.TryGetValues(
+                "Retry-After",
+                out IEnumerable<string>? retryAfter);
 
-            TimeSpan waitTime = resetTime - DateTimeOffset.UtcNow;
+            DateTimeOffset? resetTime = null;
+            TimeSpan? waitTime = null;
+
+            if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
+            {
+                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
+                waitTime = resetTime - DateTimeOffset.UtcNow;
+            }
 
             throw new Exception(
-                $"\nGitHub Timeout"+
-                $"\n  limit : {limit?.FirstOrDefault() ?? "x"}" +
+                $"\nGitHub API request failed: {response.StatusCode}" +
+                $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
                 $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
-                $"\n  reset time : {resetTime} UTC" +
-                $"\n  wait : {waitTime}.\n");
+                $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
+                $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
+                $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
+                $"\n  response  : {await response.Content.ReadAsStringAsync()}");
         }
 
         if (response.StatusCode == HttpStatusCode.NotFound)
