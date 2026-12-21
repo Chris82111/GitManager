@@ -40,6 +40,7 @@ public class GitRepositoryGitHub : GitRepository
     /// <inheritdoc />
     public override Uri RepoTags { get; protected set; }
 
+    private readonly string? _token = null;
 
     /// <summary>
     ///         Initializes a new instance of the <see cref="GitRepositoryGitHub"/> class
@@ -47,11 +48,14 @@ public class GitRepositoryGitHub : GitRepository
     /// </summary>
     /// <param name="httpClient">The HTTP client used for API requests.</param>
     /// <param name="uri">The repository URI, which must contain a namespace and repository name.</param>
+    /// <param name="token">The optional GitHub personal access token used for authentication.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpClient"/> or <paramref name="uri"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when the URI does not contain exactly a namespace and repository name.</exception>
-    public GitRepositoryGitHub(HttpClient httpClient, Uri uri)
+    public GitRepositoryGitHub(HttpClient httpClient, Uri uri, string? token = null)
         : base(httpClient)
     {
+        _token = token;
+
         if (null == httpClient)
         {
             throw new ArgumentNullException(
@@ -108,6 +112,12 @@ public class GitRepositoryGitHub : GitRepository
 
         request.Headers.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
 
         using var response = await _httpClient.SendAsync(
             request,
@@ -213,6 +223,12 @@ public class GitRepositoryGitHub : GitRepository
 
         request.Headers.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
 
         using var response = await _httpClient.SendAsync(
             request,
