@@ -1,4 +1,5 @@
 ﻿using Chris82111.GitManager.GitHosting.Models;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace Chris82111.GitManager.GitHosting
@@ -49,6 +50,11 @@ namespace Chris82111.GitManager.GitHosting
         };
 
         /// <summary>
+        /// Optional personal access token used for authentication.
+        /// </summary>
+        protected string? _token = null;
+
+        /// <summary>
         /// The shared HTTP client instance.
         /// </summary>
         private static HttpClient _httpClientSingleton = null!;
@@ -79,6 +85,21 @@ namespace Chris82111.GitManager.GitHosting
             }
 
             return _httpClientSingleton;
+        }
+
+        /// <summary>
+        /// Gets the value of the specified environment variable.
+        /// </summary>
+        /// <param name="variable">The name of the environment variable.</param>
+        /// <returns>The value of the environment variable, or <see langword="null"/> if the name is empty or the variable is not defined.</returns>
+        public static string? GetEnvironmentVariable(string? variable)
+        {
+            if (string.IsNullOrWhiteSpace(variable))
+            {
+                return null;
+            }
+
+            return Environment.GetEnvironmentVariable(variable);
         }
 
         /// <inheritdoc />
@@ -199,85 +220,11 @@ namespace Chris82111.GitManager.GitHosting
         /// <param name="directory">The destination directory.</param>
         /// <param name="file">The destination file.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        protected async Task DownloadLogicAsync(
+        protected abstract Task DownloadLogicAsync(
             string url,
             DirectoryInfo? directory,
             FileInfo? file,
-            CancellationToken cancellationToken = default)
-        {
-            ArgumentNullException.ThrowIfNull(url);
-
-            using var response = await _httpClient.GetAsync(
-                url,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken).ConfigureAwait(false);
-
-            response.EnsureSuccessStatusCode();
-
-            if (file == null)
-            {
-                string? fileName =
-                    response.Content.Headers.ContentDisposition?.FileNameStar
-                    ?? response.Content.Headers.ContentDisposition?.FileName;
-
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    fileName = Path.GetFileName(
-                        response.RequestMessage?.RequestUri?.LocalPath ?? url);
-                }
-
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    fileName = Path.GetFileName(new Uri(url).LocalPath);
-                }
-
-                fileName = Path.GetFileName(fileName.Trim('"'));
-
-                file = new FileInfo(Path.Combine(
-                    directory!.FullName,
-                    fileName));
-            }
-
-            file.Directory?.Create();
-
-            string temporaryFile = file.FullName
-                + "."
-                + Path.GetRandomFileName()
-                + ".tmp";
-
-            try
-            {
-                await using Stream source = await response.Content.ReadAsStreamAsync(
-                    cancellationToken).ConfigureAwait(false);
-
-                await using (FileStream destination = new(
-                    temporaryFile,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    81920,
-                    FileOptions.Asynchronous))
-                {
-                    await source.CopyToAsync(
-                        destination,
-                        cancellationToken).ConfigureAwait(false);
-                }
-
-                cancellationToken.ThrowIfCancellationRequested();
-
-                File.Move(
-                    temporaryFile,
-                    file.FullName,
-                    true);
-            }
-            finally
-            {
-                if (File.Exists(temporaryFile))
-                {
-                    File.Delete(temporaryFile);
-                }
-            }
-        }
+            CancellationToken cancellationToken = default);
 
         #endregion
 

@@ -40,8 +40,6 @@ public class GitRepositoryGitHub : GitRepository
     /// <inheritdoc />
     public override Uri RepoTags { get; protected set; }
 
-    private readonly string? _token = null;
-
     /// <summary>
     ///         Initializes a new instance of the <see cref="GitRepositoryGitHub"/> class
     /// <br/>   using the specified HTTP client and repository URI.
@@ -306,6 +304,100 @@ public class GitRepositoryGitHub : GitRepository
         var list = await GetTagsAsync(RepoTags);
 
         return LatestTagFilter(list);
+    }
+
+    /// <inheritdoc />
+    protected override async Task DownloadLogicAsync(
+        string url,
+        DirectoryInfo? directory,
+        FileInfo? file,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+
+        using var request = new HttpRequestMessage(
+           HttpMethod.Get,
+           url);
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        response.EnsureSuccessStatusCode();
+
+        if (file == null)
+        {
+            string? fileName =
+                response.Content.Headers.ContentDisposition?.FileNameStar
+                ?? response.Content.Headers.ContentDisposition?.FileName;
+
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = Path.GetFileName(
+                    response.RequestMessage?.RequestUri?.LocalPath ?? url);
+            }
+
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = Path.GetFileName(new Uri(url).LocalPath);
+            }
+
+            fileName = Path.GetFileName(fileName.Trim('"'));
+
+            file = new FileInfo(Path.Combine(
+                directory!.FullName,
+                fileName));
+        }
+
+        file.Directory?.Create();
+
+        string temporaryFile = file.FullName
+            + "."
+            + Path.GetRandomFileName()
+            + ".tmp";
+
+        try
+        {
+            await using Stream source = await response.Content.ReadAsStreamAsync(
+                cancellationToken).ConfigureAwait(false);
+
+            await using (FileStream destination = new(
+                temporaryFile,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                81920,
+                FileOptions.Asynchronous))
+            {
+                await source.CopyToAsync(
+                    destination,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            File.Move(
+                temporaryFile,
+                file.FullName,
+                true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryFile))
+            {
+                File.Delete(temporaryFile);
+            }
+        }
     }
 
     #region Private Methods
