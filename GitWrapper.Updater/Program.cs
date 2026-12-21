@@ -3,6 +3,7 @@ using Chris82111.GitManager.GitHosting.Repositories;
 using Chris82111.GitManager.GitHosting.Versioning;
 using Chris82111.GitManager.GitWrapper.Updater.DotNetUpdates;
 using Chris82111.GitManager.GitWrapper.Updater.FilesChanges;
+using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 
 namespace Chris82111.GitManager.GitWrapper.Updater
@@ -14,6 +15,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
             "Help",
             "Check",
             "Update",
+            "GitHubTokenEnvName"
         ];
 
         private static readonly string[] _commandsLower = _commands.ToList().Select(s => s.ToLower()).ToArray();
@@ -34,6 +36,8 @@ namespace Chris82111.GitManager.GitWrapper.Updater
 
         }))(_commands);
 
+        private static HttpClient _httpClient = null!;
+
         /// <summary>
         /// 
         /// </summary>
@@ -48,6 +52,9 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
+            //#warning Used for debugging
+            //args = ["c", "g", "GITHUB_TOKEN"];
+
             int result = -1;
 
             if (0 == args.Length)
@@ -56,27 +63,66 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                 return -1;
             }
 
-            if (1 < args.Length)
+            if (3 < args.Length)
             {
                 Console.WriteLine($"Use one of {_commandConcat}");
                 return -1;
             }
 
-            var command = GetCommands(args[0]);
-
-            if (0 == command.Length)
+            string selectedCommand = string.Empty;
+            string envVarName = string.Empty;
+            for(int i = 0; i < args.Length; i++)
             {
-                Console.WriteLine("Unknown command");
-                return -1;
+                var command = GetCommands(args[i]);
+
+                if (0 == command.Length)
+                {
+                    Console.WriteLine("Unknown command");
+                    return -1;
+                }
+
+                if (1 < command.Length)
+                {
+                    Console.WriteLine("ambiguous command");
+                    return -1;
+                }
+
+                if (new[] { "help", "check", "update" }.Contains(command[0]))
+                {
+                    selectedCommand = command[0];
+                }
+
+                if ("githubtokenenvname" == command[0])
+                {
+                    i++;
+                    if (i >= args.Length)
+                    {
+                        Console.WriteLine("Missing name of GitHub Token Environment name.");
+                        return -1;
+                    }
+                    envVarName = args[i];
+                }
             }
 
-            if (1 < command.Length)
+            _httpClient = GitRepository.GetStandardHttpClient();
+
+            if (false == string.IsNullOrWhiteSpace(envVarName))
             {
-                Console.WriteLine("ambiguous command");
-                return -1;
+                string? token = Environment.GetEnvironmentVariable(envVarName);
+
+                if (!string.IsNullOrEmpty(token))
+                {
+                    _httpClient.DefaultRequestHeaders.Authorization =
+                        new AuthenticationHeaderValue("Bearer", token);
+                }
             }
-                        
-            switch (command[0])
+
+            if (null == _httpClient.DefaultRequestHeaders.Authorization)
+            {
+                Console.WriteLine($"No authorization is used.");
+            }
+
+            switch (selectedCommand)
             {
                 case "help":
                     Console.WriteLine($"Use one of {_commandConcat}");
@@ -274,7 +320,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         string[] gitLineHash = new string[3];
 
                         var gitSource = new GitSourceRepositoryInfo(
-                            GitRepository.GetStandardHttpClient(),
+                            _httpClient,
                             loadVersionLogic: async (source) =>
                             {
                                 indexGitArchive = FileEditor.Index(file.Lines, gitLineFilterUrl);
