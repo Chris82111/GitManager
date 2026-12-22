@@ -3,12 +3,6 @@ name: Manual Test
 on:
   workflow_dispatch:
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Manual workflow trigger"
-
 permissions:
   contents: read
 
@@ -17,6 +11,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Manual workflow trigger"
+      
   update:
     runs-on: ubuntu-latest
     outputs:
