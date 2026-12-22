@@ -3,6 +3,12 @@ name: Manual Test
 on:
   workflow_dispatch:
 
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Manual workflow trigger"
+
 permissions:
   contents: read
 
