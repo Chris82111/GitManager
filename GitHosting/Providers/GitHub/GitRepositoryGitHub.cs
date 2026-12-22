@@ -2,6 +2,7 @@
 using Chris82111.GitManager.GitHosting.Versioning;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.ConstrainedExecution;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -505,13 +506,18 @@ public class GitRepositoryGitHub : GitRepository
                 }
             }
 
+            // Unauthenticated 60 / hour per IP
+            // Personal access token   5,000 / hour
+            // GitHub Actions GITHUB_TOKEN 1,000 / hour per repository
+            bool authenticated = 5000 == limit || 1000 == limit;
+
             result = new RateLimitStatusDto
             {
                 Limit = limit,
                 Remaining = remaining,
                 Reset = reset,
                 Wait = wait,
-                Authenticated = 5000 == limit
+                Authenticated = authenticated
             };
         }
 
