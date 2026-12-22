@@ -111,6 +111,12 @@ namespace Chris82111.GitManager.GitWrapper.Updater
 
             _token = GitRepository.GetEnvironmentVariable(envVarName);
 
+            if (false == string.IsNullOrWhiteSpace(envVarName) && string.IsNullOrWhiteSpace(_token))
+            {
+                Console.WriteLine("Token could not be read.");
+                return -1;
+            }
+
             if (string.IsNullOrWhiteSpace(_token))
             {
                 Console.WriteLine($"No authorization is used.");

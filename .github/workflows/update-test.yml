@@ -1,0 +1,57 @@
+name: Update Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automatic-git-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      has_update: ${{ steps.update.outputs.has_update == 'true' }}
+      branch_name: ${{ steps.branch.outputs.branch_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup .NET SDK and NuGet cache
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Build updater
+        run: dotnet build GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release
+
+      - name: Check for updates
+        id: check
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          dotnet run --project GitWrapper.Updater/GitWrapper.Updater.csproj --configuration Release --no-build -- Check GitHubTokenEnvName GITHUB_TOKEN
+          result=$?
+          set -e
+
+          case "$result" in
+            0)
+              echo "Has no updates."
+              ;;
+            1)
+              echo "Has updates."
+              ;;
+            *)
+              echo "Updater check failed with exit code $result." >&2
+              exit "$result"
+              ;;
+          esac

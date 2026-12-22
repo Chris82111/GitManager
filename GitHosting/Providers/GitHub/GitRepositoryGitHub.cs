@@ -124,42 +124,7 @@ public class GitRepositoryGitHub : GitRepository
 
         var result = new List<GitHostingReleaseDto>();
 
-        if (response.StatusCode == HttpStatusCode.Forbidden)
-        {
-            response.Headers.TryGetValues(
-                "X-RateLimit-Limit",
-                out IEnumerable<string>? limit);
-
-            response.Headers.TryGetValues(
-                "X-RateLimit-Remaining",
-                out IEnumerable<string>? remaining);
-
-            response.Headers.TryGetValues(
-                "X-RateLimit-Reset",
-                out IEnumerable<string>? reset);
-
-            response.Headers.TryGetValues(
-                "Retry-After",
-                out IEnumerable<string>? retryAfter);
-
-            DateTimeOffset? resetTime = null;
-            TimeSpan? waitTime = null;
-
-            if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
-            {
-                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
-                waitTime = resetTime - DateTimeOffset.UtcNow;
-            }
-
-            throw new Exception(
-                $"\nGitHub API request failed: {response.StatusCode}" +
-                $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
-                $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
-                $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
-                $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
-                $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
-                $"\n  response  : {await response.Content.ReadAsStringAsync()}");
-        }
+        await ThrowIfForbiddenAsync(response);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -234,6 +199,8 @@ public class GitRepositoryGitHub : GitRepository
             cancellationToken);
 
         var result = new List<GitHostingTagDto>();
+
+        await ThrowIfForbiddenAsync(response);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -333,6 +300,8 @@ public class GitRepositoryGitHub : GitRepository
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
 
+        await ThrowIfForbiddenAsync(response);
+
         response.EnsureSuccessStatusCode();
 
         if (file == null)
@@ -398,6 +367,68 @@ public class GitRepositoryGitHub : GitRepository
                 File.Delete(temporaryFile);
             }
         }
+    }
+
+    /// <summary>
+    /// Throws an <see cref="HttpRequestException"/> if the response status code is
+    /// <see cref="HttpStatusCode.Forbidden"/>, including GitHub rate-limit information
+    /// and the response content in the exception message.
+    /// </summary>
+    /// <param name="response">The HTTP response to inspect.</param>
+    /// <exception cref="HttpRequestException">
+    /// The response status code is <see cref="HttpStatusCode.Forbidden"/>.
+    /// </exception>
+    protected static async Task ThrowIfForbiddenAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.Forbidden)
+        {
+            return;
+        }
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Limit",
+            out IEnumerable<string>? limit);
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Remaining",
+            out IEnumerable<string>? remaining);
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Reset",
+            out IEnumerable<string>? reset);
+
+        response.Headers.TryGetValues(
+            "Retry-After",
+            out IEnumerable<string>? retryAfter);
+
+        DateTimeOffset? resetTime = null;
+        TimeSpan? waitTime = null;
+
+        if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
+        {
+            try
+            {
+                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
+                waitTime = resetTime - DateTimeOffset.UtcNow;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Invalid reset timestamp.
+            }
+        }
+
+        string content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+        throw new HttpRequestException(
+            $"\nGitHub API request failed: {response.StatusCode}" +
+            $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
+            $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
+            $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
+            $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
+            $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
+            $"\n  response  : {content}",
+            null,
+            response.StatusCode);
     }
 
     #region Private Methods
