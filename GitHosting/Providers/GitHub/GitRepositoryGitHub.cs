@@ -99,6 +99,51 @@ public class GitRepositoryGitHub : GitRepository
             $"https://api.{Host}/repos/{Namespace}/{Repository}/tags?per_page=100");
     }
 
+    /// <inheritdoc />
+    public override async Task<RateLimitStatusDto> GetStatus(
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(
+           HttpMethod.Get,
+           @"https://api.github.com/rate_limit");
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new RateLimitStatusDto();
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken);
+
+        JsonNode? json = await JsonSerializer.DeserializeAsync<JsonNode>(
+            stream,
+            JsonOptions,
+            cancellationToken);
+
+        if (response.IsSuccessStatusCode && null != json)
+        {
+            return ConvertRateLimit(json);
+        }
+
+        return new RateLimitStatusDto();
+    }
+
     /// <inheritdoc/>
     public override async Task<List<GitHostingReleaseDto>> GetReleasesAsync(
         Uri uri,
@@ -432,6 +477,46 @@ public class GitRepositoryGitHub : GitRepository
     }
 
     #region Private Methods
+
+    private static RateLimitStatusDto ConvertRateLimit(JsonNode json)
+    {
+        var result = new RateLimitStatusDto();
+
+        if (json?["resources"]?["core"] is JsonNode core)
+        {
+            int? limit = core["limit"]?.GetValue<int>();
+            int? remaining = core["remaining"]?.GetValue<int>();
+
+            DateTime? reset = null;
+            TimeSpan? wait = null;
+
+            if (false == (null != limit && limit == remaining))
+            {
+                if (core["reset"]?.GetValue<long>() is long resetTimestamp)
+                {
+                    reset = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp).UtcDateTime;
+
+                    wait = reset.Value - DateTime.UtcNow;
+
+                    if (wait < TimeSpan.Zero)
+                    {
+                        wait = TimeSpan.Zero;
+                    }
+                }
+            }
+
+            result = new RateLimitStatusDto
+            {
+                Limit = limit,
+                Remaining = remaining,
+                Reset = reset,
+                Wait = wait,
+                Authenticated = 5000 == limit
+            };
+        }
+
+        return result;
+    }
 
     private static GitHostingReleaseDto ConvertRelease(JsonNode json)
     {

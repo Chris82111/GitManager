@@ -1,5 +1,4 @@
 ﻿using Chris82111.GitManager.GitHosting.Models;
-using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace Chris82111.GitManager.GitHosting
@@ -101,6 +100,10 @@ namespace Chris82111.GitManager.GitHosting
 
             return Environment.GetEnvironmentVariable(variable);
         }
+
+        /// <inheritdoc />
+        public abstract Task<RateLimitStatusDto> GetStatus(
+            CancellationToken cancellationToken = default);
 
         /// <inheritdoc />
         public abstract Task<List<GitHostingReleaseDto>> GetReleasesAsync(

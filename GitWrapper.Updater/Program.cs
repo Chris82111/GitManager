@@ -55,6 +55,23 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
+            var c = GitRepositoryFactory.Create(
+                GitRepository.GetStandardHttpClient(),
+                "https://github.com/Chris82111/GitManage",
+                GitHostingType.Auto,
+                GitRepository.GetEnvironmentVariable("GITHUB_TOKEN"))
+                as GitRepositoryGitHub;
+
+            var dto = await c.GetStatus();
+
+            Console.WriteLine($"Status Authenticated: {dto.Authenticated}");
+            Console.WriteLine($"Status Limit: {dto.Limit?.ToString() ?? "x"}");
+            Console.WriteLine($"Status Remaining: {dto.Remaining?.ToString() ?? "x"}");
+            Console.WriteLine($"Status Reset: {dto.Reset?.ToString() ?? "x"}");
+            Console.WriteLine($"Status Wait: {dto.Wait?.ToString() ?? "x"}");
+            Console.WriteLine($"Status Retry: {dto.Retry?.ToString() ?? "x"}");
+            Console.WriteLine($"Status Response: {dto.Response?.ToString() ?? "x"}");
+
             //#warning Used for debugging
             //args = ["c", "g", "GITHUB_TOKEN"];
 
