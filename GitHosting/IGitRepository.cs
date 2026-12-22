@@ -116,6 +116,13 @@ namespace Chris82111.GitManager.GitHosting
         /// </summary>
         public Uri RepoTags { get; }
 
+        /// <summary>
+        /// Gets the current provider API rate limit status.
+        /// </summary>
+        /// <param name="cancellationToken">A cancellation token.</param>
+        /// <returns>The current rate limit status.</returns>
+        public Task<RateLimitStatusDto> GetStatus(
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Gets the releases from the repository.

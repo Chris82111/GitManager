@@ -1,10 +1,8 @@
 ﻿using Chris82111.GitManager.GitHosting;
-using Chris82111.GitManager.GitHosting.Providers.GitHub;
 using Chris82111.GitManager.GitHosting.Repositories;
 using Chris82111.GitManager.GitHosting.Versioning;
 using Chris82111.GitManager.GitWrapper.Updater.DotNetUpdates;
 using Chris82111.GitManager.GitWrapper.Updater.FilesChanges;
-using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 
 namespace Chris82111.GitManager.GitWrapper.Updater
@@ -55,6 +53,25 @@ namespace Chris82111.GitManager.GitWrapper.Updater
         /// </returns>
         static async Task<int> Main(string[] args)
         {
+
+            //#warning Used for debugging
+            //var c = GitRepositoryFactory.Create(
+            //    GitRepository.GetStandardHttpClient(),
+            //    "https://github.com/Chris82111/GitManage",
+            //    GitHostingType.Auto,
+            //    GitRepository.GetEnvironmentVariable("GITHUB_TOKEN"))
+            //    as GitRepositoryGitHub;
+            //
+            //var dto = await c.GetStatus();
+            //
+            //Console.WriteLine($"Status Authenticated: {dto.Authenticated}");
+            //Console.WriteLine($"Status Limit: {dto.Limit?.ToString() ?? "x"}");
+            //Console.WriteLine($"Status Remaining: {dto.Remaining?.ToString() ?? "x"}");
+            //Console.WriteLine($"Status Reset: {dto.Reset?.ToString() ?? "x"}");
+            //Console.WriteLine($"Status Wait: {dto.Wait?.ToString() ?? "x"}");
+            //Console.WriteLine($"Status Retry: {dto.Retry?.ToString() ?? "x"}");
+            //Console.WriteLine($"Status Response: {dto.Response?.ToString() ?? "x"}");
+
             //#warning Used for debugging
             //args = ["c", "g", "GITHUB_TOKEN"];
 
@@ -110,6 +127,12 @@ namespace Chris82111.GitManager.GitWrapper.Updater
             _httpClient = GitRepository.GetStandardHttpClient();
 
             _token = GitRepository.GetEnvironmentVariable(envVarName);
+
+            if (false == string.IsNullOrWhiteSpace(envVarName) && string.IsNullOrWhiteSpace(_token))
+            {
+                Console.WriteLine("Token could not be read.");
+                return -1;
+            }
 
             if (string.IsNullOrWhiteSpace(_token))
             {
@@ -401,13 +424,15 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         }
 
                         var xml = new XmlFileUpdater(
+                            _httpClient,
                             Path.Combine(
                                 _solution.SolutionDirectory,
                                 "GitWrapper.Static.WindowsX64",
                                 "Lib",
                                 "GitWindows.props"),
                             new Regex(@".*MinGit-(\d+)\.(\d+)\.(\d+)\.?(\d+)?-64-bit\.zip$"),
-                            @"https://github.com/git-for-windows/git");
+                            @"https://github.com/git-for-windows/git",
+                            _token);
 
                         if (xml.Update(dryRun))
                         {

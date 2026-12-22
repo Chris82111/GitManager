@@ -99,6 +99,51 @@ public class GitRepositoryGitHub : GitRepository
             $"https://api.{Host}/repos/{Namespace}/{Repository}/tags?per_page=100");
     }
 
+    /// <inheritdoc />
+    public override async Task<RateLimitStatusDto> GetStatus(
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(
+           HttpMethod.Get,
+           @"https://api.github.com/rate_limit");
+
+        request.Headers.Accept.Add(
+            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _token);
+        }
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new RateLimitStatusDto();
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken);
+
+        JsonNode? json = await JsonSerializer.DeserializeAsync<JsonNode>(
+            stream,
+            JsonOptions,
+            cancellationToken);
+
+        if (response.IsSuccessStatusCode && null != json)
+        {
+            return ConvertRateLimit(json);
+        }
+
+        return new RateLimitStatusDto();
+    }
+
     /// <inheritdoc/>
     public override async Task<List<GitHostingReleaseDto>> GetReleasesAsync(
         Uri uri,
@@ -124,42 +169,7 @@ public class GitRepositoryGitHub : GitRepository
 
         var result = new List<GitHostingReleaseDto>();
 
-        if (response.StatusCode == HttpStatusCode.Forbidden)
-        {
-            response.Headers.TryGetValues(
-                "X-RateLimit-Limit",
-                out IEnumerable<string>? limit);
-
-            response.Headers.TryGetValues(
-                "X-RateLimit-Remaining",
-                out IEnumerable<string>? remaining);
-
-            response.Headers.TryGetValues(
-                "X-RateLimit-Reset",
-                out IEnumerable<string>? reset);
-
-            response.Headers.TryGetValues(
-                "Retry-After",
-                out IEnumerable<string>? retryAfter);
-
-            DateTimeOffset? resetTime = null;
-            TimeSpan? waitTime = null;
-
-            if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
-            {
-                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
-                waitTime = resetTime - DateTimeOffset.UtcNow;
-            }
-
-            throw new Exception(
-                $"\nGitHub API request failed: {response.StatusCode}" +
-                $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
-                $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
-                $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
-                $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
-                $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
-                $"\n  response  : {await response.Content.ReadAsStringAsync()}");
-        }
+        await ThrowIfForbiddenAsync(response);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -234,6 +244,8 @@ public class GitRepositoryGitHub : GitRepository
             cancellationToken);
 
         var result = new List<GitHostingTagDto>();
+
+        await ThrowIfForbiddenAsync(response);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -333,6 +345,8 @@ public class GitRepositoryGitHub : GitRepository
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
 
+        await ThrowIfForbiddenAsync(response);
+
         response.EnsureSuccessStatusCode();
 
         if (file == null)
@@ -400,7 +414,114 @@ public class GitRepositoryGitHub : GitRepository
         }
     }
 
+    /// <summary>
+    /// Throws an <see cref="HttpRequestException"/> if the response status code is
+    /// <see cref="HttpStatusCode.Forbidden"/>, including GitHub rate-limit information
+    /// and the response content in the exception message.
+    /// </summary>
+    /// <param name="response">The HTTP response to inspect.</param>
+    /// <exception cref="HttpRequestException">
+    /// The response status code is <see cref="HttpStatusCode.Forbidden"/>.
+    /// </exception>
+    protected static async Task ThrowIfForbiddenAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.Forbidden)
+        {
+            return;
+        }
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Limit",
+            out IEnumerable<string>? limit);
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Remaining",
+            out IEnumerable<string>? remaining);
+
+        response.Headers.TryGetValues(
+            "X-RateLimit-Reset",
+            out IEnumerable<string>? reset);
+
+        response.Headers.TryGetValues(
+            "Retry-After",
+            out IEnumerable<string>? retryAfter);
+
+        DateTimeOffset? resetTime = null;
+        TimeSpan? waitTime = null;
+
+        if (long.TryParse(reset?.FirstOrDefault(), out long resetTimestamp))
+        {
+            try
+            {
+                resetTime = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp);
+                waitTime = resetTime - DateTimeOffset.UtcNow;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Invalid reset timestamp.
+            }
+        }
+
+        string content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+        throw new HttpRequestException(
+            $"\nGitHub API request failed: {response.StatusCode}" +
+            $"\n  limit     : {limit?.FirstOrDefault() ?? "x"}" +
+            $"\n  remaining : {remaining?.FirstOrDefault() ?? "x"}" +
+            $"\n  reset     : {resetTime?.ToString("O") ?? "x"}" +
+            $"\n  wait      : {waitTime?.ToString() ?? "x"}" +
+            $"\n  retry     : {retryAfter?.FirstOrDefault() ?? "x"}" +
+            $"\n  response  : {content}",
+            null,
+            response.StatusCode);
+    }
+
     #region Private Methods
+
+    private static RateLimitStatusDto ConvertRateLimit(JsonNode json)
+    {
+        var result = new RateLimitStatusDto();
+
+        if (json?["resources"]?["core"] is JsonNode core)
+        {
+            int? limit = core["limit"]?.GetValue<int>();
+            int? remaining = core["remaining"]?.GetValue<int>();
+
+            DateTime? reset = null;
+            TimeSpan? wait = null;
+
+            if (false == (null != limit && limit == remaining))
+            {
+                if (core["reset"]?.GetValue<long>() is long resetTimestamp)
+                {
+                    reset = DateTimeOffset.FromUnixTimeSeconds(resetTimestamp).UtcDateTime;
+
+                    wait = reset.Value - DateTime.UtcNow;
+
+                    if (wait < TimeSpan.Zero)
+                    {
+                        wait = TimeSpan.Zero;
+                    }
+                }
+            }
+
+            // Unauthenticated 60 / hour per IP
+            // Personal access token   5,000 / hour
+            // GitHub Actions GITHUB_TOKEN 1,000 / hour per repository
+            bool authenticated = 5000 == limit || 1000 == limit;
+
+            result = new RateLimitStatusDto
+            {
+                Limit = limit,
+                Remaining = remaining,
+                Reset = reset,
+                Wait = wait,
+                Authenticated = authenticated
+            };
+        }
+
+        return result;
+    }
 
     private static GitHostingReleaseDto ConvertRelease(JsonNode json)
     {

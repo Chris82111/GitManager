@@ -20,12 +20,16 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
         public ListVersion VersionNewest { get; }
 
         private readonly string _file;
+        private readonly HttpClient _httpClient;
 
         public XmlFileUpdater(
+            HttpClient httpClient,
             string file,
             Regex versionFilter,
-            string repositoryUrl)
+            string repositoryUrl,
+            string? token = null)
         {
+            _httpClient = httpClient;
             _file = file;
 
             (Url, Hash) = GetGitWindows(file);
@@ -34,7 +38,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater.FilesChanges
                 Path.GetFileName(Url),
                 versionFilter);
 
-            var repositoryGitWindows = GitRepositoryFactory.Create(GitRepository.GetStandardHttpClient(), repositoryUrl);
+            var repositoryGitWindows = GitRepositoryFactory.Create(_httpClient, repositoryUrl, GitHostingType.Auto, token);
             var releaseGitWindows = repositoryGitWindows.GetLatestReleaseAsync().GetAwaiter().GetResult();
 
             if (null == releaseGitWindows)
