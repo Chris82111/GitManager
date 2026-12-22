@@ -1,0 +1,4 @@
+name: Manual Test
+
+on:
+  workflow_dispatch:
