@@ -378,27 +378,24 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                                 file.Lines[indexGitSign] = $"{gitLineHash[0]}{gitLineHash[1]}{gitLineHash[2]}";
                             });
 
-                        var dependenciesUpdated = false;
-
                         dependencies.ForEach(dep =>
                         {
                             if (dep.Update(dryRun))
                             {
                                 WriteLine($"  Dependency '{dep.Name}' outdated");
-                                dependenciesUpdated = true;
+                                linuxUpdate = true;
                             }
                         });
-
-                        if (dependenciesUpdated)
-                        {
-                            file.Save(dryRun);
-                            linuxUpdate = true;
-                        }
 
                         if (await gitSource.Upgrade(dryRun))
                         {
                             WriteLine($"  Dependency '{gitSource.Name}' outdated");
                             linuxUpdate = true;
+                        }
+
+                        if (linuxUpdate)
+                        {
+                            file.Save(dryRun);
                         }
 
                         version = project.GetVersion();
