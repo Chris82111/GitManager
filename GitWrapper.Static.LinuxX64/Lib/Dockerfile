@@ -85,8 +85,8 @@ ENV libcurlSha256="879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15
 #   https://www.kernel.org/category/signatures.html
 #   https://www.kernel.org/pub/software/scm/git/
 #   https://gitlab.com/gitlab-org/git/-/tags/junio-gpg-pub
-ENV gitUrl="https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.gz"
-ENV gitSign="https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.sign"
+ENV gitUrl="https://www.kernel.org/pub/software/scm/git/git-2.98.0.tar.gz"
+ENV gitSign="https://www.kernel.org/pub/software/scm/git/git-2.98.0.tar.sign"
 ENV gitGpgFingerprint="96E07AF25771955980DAD10020D04E5A713660A7"
 
 
