@@ -243,6 +243,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if (gitHostingUpdate && false == dryRun)
                         {
+                            gitHostingUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
@@ -264,6 +265,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if (coreUpdate && false == dryRun)
                         {
+                            coreUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
@@ -401,6 +403,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if ((coreUpdate || linuxUpdate) && false == dryRun)
                         {
+                            linuxUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
@@ -440,6 +443,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if ((coreUpdate || windowsUpdate) && false == dryRun)
                         {
+                            windowsUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
@@ -482,6 +486,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if ((anyUpdate || testUpdate) && false == dryRun)
                         {
+                            testUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
@@ -503,6 +508,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if ((gitHostingUpdate || updaterUpdate) && false == dryRun)
                         {
+                            updaterUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
