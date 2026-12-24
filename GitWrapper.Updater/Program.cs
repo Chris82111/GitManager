@@ -465,6 +465,7 @@ namespace Chris82111.GitManager.GitWrapper.Updater
                         version = project.GetVersion();
                         if ((linuxUpdate || windowsUpdate || anyUpdate) && false == dryRun)
                         {
+                            anyUpdate = true;
                             version.Numbers[^1] += 1;
                             project.SetVersion(version);
                         }
