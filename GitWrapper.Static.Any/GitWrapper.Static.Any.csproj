@@ -3,7 +3,7 @@
   <PropertyGroup>
 
     <PlatformTarget>AnyCPU</PlatformTarget>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <PackageTags>Git;Portable;Static;Linux;Windows</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     
